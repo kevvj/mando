@@ -245,6 +245,40 @@ async function abrir(m) {
   return s;
 }
 
+// ---------- Reinicio ----------
+const REABRIR = path.join(cfg.DIR, 'reabrir.json');
+
+/** Espera a que ningún chat esté trabajando, anota los abiertos y sale; Mando.vbs lo levanta y se reabren. */
+async function reiniciar() {
+  for (;;) {
+    const lista = resumenSesiones(await claude.activas());
+    if (lista.every((s) => s.estado === 'idle')) {
+      fs.writeFileSync(REABRIR, JSON.stringify(lista.map(({ id, sid }) => ({ sid, cwd: sesiones.get(id).cwd, nombre: sesiones.get(id).nombre }))));
+      log('reinicio con', lista.length, 'chats');
+      for (const s of sesiones.values()) s.p.kill();
+      process.exit(1);
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+
+function reabrir() {
+  let lista;
+  try {
+    // Si quedó de hace rato (por ejemplo, se apagó el PC), ya no aplica.
+    if (Date.now() - fs.statSync(REABRIR).mtimeMs < 10 * 60e3) lista = JSON.parse(fs.readFileSync(REABRIR, 'utf8'));
+    fs.unlinkSync(REABRIR);
+  } catch {}
+  for (const { sid, cwd, nombre } of lista || []) {
+    try {
+      if (!fs.existsSync(path.join(claude.carpeta(cwd), sid + '.jsonl'))) continue; // nunca se usó
+      const s = crear({ cwd, sid, titulo: nombre, args: ['--resume', sid] });
+      s.nombre = nombre;
+      pestana(s);
+    } catch (e) { log('no se pudo reabrir', sid, e.message); }
+  }
+}
+
 // ---------- Mensajes del celular ----------
 async function atender(cel, m) {
   const s = m.id && sesiones.get(m.id);
@@ -360,7 +394,7 @@ const local = new WebSocketServer({ host: '127.0.0.1', port: conf.puerto, verify
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 } });
 local.on('error', (e) => { log(e.message); process.exit(e.code === 'EADDRINUSE' ? 0 : 1); });
-local.on('listening', () => { log('listo en', RAIZ); conectar(); });
+local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); });
 local.on('connection', (ws) => {
   const v = { pc: true, enviar: (o) => ws.readyState === 1 && ws.send(JSON.stringify(o)) };
   let s;
@@ -379,6 +413,9 @@ local.on('connection', (ws) => {
         conf = cfg.leer();
         relé?.terminate();
         v.enviar({ t: 'ok' });
+      } else if (m.t === 'reiniciar') {
+        v.enviar({ t: 'ok' });
+        reiniciar();
       } else if (m.t === 'estado') v.enviar({ t: 'estado', rele: relé?.readyState === 1, celulares: celulares.size, sesiones: sesiones.size });
     } catch (e) { v.enviar({ t: 'error', msg: e.message }); }
   });

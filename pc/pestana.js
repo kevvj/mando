@@ -2,6 +2,7 @@
 //   mando [opciones de claude]   conversación en esta carpeta, compartida con el celular
 //   mando qr [--nueva]           vincular el celular (--nueva desvincula los anteriores)
 //   mando estado
+//   mando reiniciar              tras cambiar algo de pc/: espera a que nada trabaje y reabre los chats
 const { WebSocket } = require('ws');
 const cfg = require('./config');
 
@@ -36,6 +37,13 @@ function estado() {
   ws.on('error', () => salir('Mando no está corriendo.', 1));
 }
 
+function reiniciar() {
+  const ws = conectar();
+  ws.on('open', () => ws.send('{"t":"reiniciar"}'));
+  ws.on('message', () => { console.log('Se reinicia cuando ningún chat esté trabajando. Los chats se reabren solos.'); process.exit(); });
+  ws.on('error', () => salir('Mando no está corriendo.', 1));
+}
+
 function ver(primero) {
   const ws = conectar();
   const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
@@ -60,5 +68,6 @@ function ver(primero) {
 
 if (orden === 'qr') qr();
 else if (orden === 'estado') estado();
+else if (orden === 'reiniciar') reiniciar();
 else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
 else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });
