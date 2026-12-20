@@ -1,84 +1,279 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>/*XTERM_CSS*/
+<style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
-#t{position:absolute;left:4px;right:4px;top:2px;bottom:0;overflow:hidden}
+#t{position:absolute;left:6px;right:6px;top:2px;bottom:0;overflow:hidden;font:12px/1.35 monospace;color:#e6e6e6;display:flex;flex-direction:column}
+#m{margin-top:auto;font-family:sans-serif;font-size:1.2em;line-height:1.45}
+#m,#v{flex:none}
+#v>div{min-height:1.35em;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
+#v>.arte{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+#v>.tabla{white-space:pre;overflow:hidden}
+#v>.raya{min-height:0;height:1px;margin-top:.5em;margin-bottom:.5em;background:#444}
+#t i.q{display:inline-block;width:calc(1ch + .6px);margin-right:-.6px;height:1.35em;vertical-align:top}
+#logo{font:12px/1.35 monospace;color:#d97757;white-space:pre;margin:14px 0 10px}
+#m>div{margin:0 0 .7em;overflow-wrap:anywhere}
+#m>.u{background:#262626;border-radius:16px;padding:.55em .9em;width:fit-content;max-width:88%;margin-left:auto;box-sizing:border-box;white-space:pre-wrap}
+#m>.h{color:#8c8c8c;font-size:.82em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#m p,#m ul,#m .tt{margin:0 0 .5em}#m ul{padding-left:1.2em}#m .tt{font-weight:bold}#m hr{border:0;border-top:1px solid #444}
+#m code{font-family:monospace;font-size:.9em;background:#1e1e1e;border-radius:4px;padding:0 .25em}
+#m pre{font:.82em/1.4 monospace;background:#161616;border-radius:10px;padding:.7em;margin:0 0 .6em;white-space:pre-wrap}
+#m table{border-collapse:collapse;font-size:.85em;margin:0 0 .6em}#m td{border:1px solid #333;padding:.25em .5em;vertical-align:top}
 #b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
-.xterm .scrollbar,.xterm .xterm-scrollable-element>.scrollbar{display:none!important}
-</style></head><body><div id="t"></div><button id="b">↓</button>
+</style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button>
 <script>/*XTERM_JS*/</script>
 <script>
+// xterm.js solo interpreta lo que llega, con el tamaño del PC; aquí se dibuja acomodado al ancho del celular.
 const manda = (o) => window.ReactNativeWebView.postMessage(JSON.stringify(o));
-const caja = document.getElementById('t'), bajar = document.getElementById('b');
-let base = 12, mias = { cols: 0, rows: 0 };
-const term = new Terminal({
-  fontSize: base, fontFamily: 'monospace', scrollback: 3000, disableStdin: true, cursorBlink: false, allowProposedApi: true,
-  theme: { background: '#000000', foreground: '#e6e6e6' },
-});
-term.open(caja);
-if (term.textarea) { term.textarea.readOnly = true; term.textarea.disabled = true; }
+const caja = document.getElementById('t'), charla = document.getElementById('m'), vivo = document.getElementById('v'), bajar = document.getElementById('b');
+let mias = { cols: 0, rows: 0 };
+const MAX = 800; // renglones que se dibujan
+const term = new Terminal({ cols: 110, rows: 32, scrollback: 3000, allowProposedApi: true });
 
-// Ancho y alto de una letra, medidos con la misma fuente.
-function letra(px) {
+// Cuántas letras caben: es el tamaño de la consola cuando no hay pestaña en el PC.
+function medir() {
   const s = document.createElement('span');
-  s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:' + px + 'px monospace';
+  s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre';
   s.textContent = 'W'.repeat(50);
   document.body.appendChild(s);
+  s.style.font = getComputedStyle(caja).font;
   const r = s.getBoundingClientRect();
   s.remove();
-  return { w: r.width / 50, h: r.height };
-}
-const alto = () => { const e = caja.querySelector('.xterm-screen'); return (e && e.getBoundingClientRect().height / term.rows) || letra(term.options.fontSize).h; };
-
-function medir() {
-  const l = letra(base);
-  if (!caja.clientWidth || !caja.clientHeight || !l.w) return;
-  const cols = Math.max(20, Math.floor(caja.clientWidth / l.w - 0.2)), rows = Math.max(8, Math.floor(caja.clientHeight / Math.ceil(l.h + 0.5)));
+  if (!caja.clientWidth || !caja.clientHeight || !r.width) return;
+  const cols = Math.max(20, Math.floor(caja.clientWidth / (r.width / 50) - 0.2)), rows = Math.max(8, Math.floor(caja.clientHeight / r.height));
   if (cols === mias.cols && rows === mias.rows) return;
   mias = { cols, rows };
   manda({ t: 'tam', cols, rows });
-}
-// Si en ese momento manda el tamaño del PC, se achica la letra para que quepa el ancho.
-function ajustar(cols, rows) {
-  term.options.fontSize = cols > mias.cols && mias.cols ? Math.max(4, Math.floor((base * mias.cols / cols) * 10) / 10) : base;
-  if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+  pintar();
 }
 let rz;
-new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(medir, 180); }).observe(caja);
+new ResizeObserver(() => { if (pegado) alFinal(); clearTimeout(rz); rz = setTimeout(medir, 180); }).observe(caja);
 
-const abajo = () => term.buffer.active.viewportY >= term.buffer.active.baseY;
-const boton = () => { bajar.style.display = abajo() ? 'none' : 'block'; };
-term.onScroll(boton);
-bajar.onclick = () => { term.scrollToBottom(); boton(); };
+// ---------- Dibujo ----------
+const BASE = ['#3b3b3b', '#f87171', '#4ade80', '#fbbf24', '#60a5fa', '#c084fc', '#22d3ee', '#d4d4d4', '#8c8c8c', '#fca5a5', '#86efac', '#fde047', '#93c5fd', '#d8b4fe', '#67e8f9', '#ffffff'];
+const paleta = (n) => {
+  if (n < 16) return BASE[n];
+  if (n > 231) { const g = 8 + (n - 232) * 10; return `rgb(${g},${g},${g})`; }
+  n -= 16;
+  const v = (x) => (x ? 55 + x * 40 : 0);
+  return `rgb(${v(Math.floor(n / 36))},${v(Math.floor(n / 6) % 6)},${v(n % 6)})`;
+};
+const hexa = (n) => '#' + n.toString(16).padStart(6, '0');
+function estilo(c) {
+  let f = c.isFgRGB() ? hexa(c.getFgColor()) : c.isFgPalette() ? paleta(c.getFgColor()) : '';
+  let b = c.isBgRGB() ? hexa(c.getBgColor()) : c.isBgPalette() ? paleta(c.getBgColor()) : '';
+  if (c.isInverse()) [f, b] = [b || '#000', f || '#e6e6e6'];
+  return (f && `color:${f};`) + (b && `background:${b};`) + (c.isBold() ? 'font-weight:bold;' : '') + (c.isDim() ? 'opacity:.6;' : '')
+    + (c.isItalic() ? 'font-style:italic;' : '') + (c.isUnderline() ? 'text-decoration:underline;' : '') + (c.isStrikethrough() ? 'text-decoration:line-through;' : '');
+}
+// Los bloques (▐▛█▜▌) se dibujan a mano: las letras de Android no los traen del mismo ancho y el logo salía roto.
+const CUARTOS = [4, 8, 1, 13, 9, 7, 11, 2, 6, 14]; // ▖…▟: 1 arriba izq, 2 arriba der, 4 abajo izq, 8 abajo der
+function bloque(ch) {
+  const n = ch.charCodeAt(0) - 0x2580, r = [], p = (x, y, w, h) => r.push(`linear-gradient(currentColor,currentColor) ${x}% ${y}%/${w}% ${h}% no-repeat`);
+  let op = '';
+  if (n === 0) p(0, 0, 100, 50);
+  else if (n <= 8) p(0, 100, 100, n * 12.5);
+  else if (n <= 15) p(0, 0, (16 - n) * 12.5, 100);
+  else if (n === 16) p(100, 0, 50, 100);
+  else if (n <= 19) { p(0, 0, 100, 100); op = `;opacity:${(n - 16) / 4}`; }
+  else if (n === 20) p(0, 0, 100, 12.5);
+  else if (n === 21) p(100, 0, 12.5, 100);
+  else [[1, 0, 0], [2, 100, 0], [4, 0, 100], [8, 100, 100]].forEach(([m, x, y]) => CUARTOS[n - 22] & m && p(x, y, 50, 50));
+  return `<i class="q" style="background:${r.join(',')}${op}"></i>`;
+}
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]).replace(/[\u2580-\u259f]/g, bloque);
+
+/** Un renglón como trozos [texto, estilo], sin los espacios del final. */
+function leer(b, i) {
+  const l = b.getLine(i), r = [];
+  let c;
+  for (let x = 0; l && x < l.length; x++) {
+    c = l.getCell(x, c);
+    if (!c.getWidth()) continue;
+    const t = c.getChars() || ' ', e = estilo(c), u = r[r.length - 1];
+    if (u && u[1] === e) u[0] += t; else r.push([t, e]);
+  }
+  return r;
+}
+const texto = (r) => r.map((x) => x[0]).join('');
+function recortar(r) {
+  while (r.length) { const u = r[r.length - 1]; u[0] = u[0].trimEnd(); if (u[0]) break; r.pop(); }
+  return r;
+}
+function sinInicio(r, n) {
+  while (n > 0 && r.length) { const k = Math.min(n, r[0][0].length); r[0][0] = r[0][0].slice(k); n -= k; if (!r[0][0]) r.shift(); }
+  return r;
+}
+const RAYA = /^[\s╭╰┌└├]*[─━═╌▔▁]{8,}(?:.*[─━═])?[\s╮╯┐┘┤]*$/;
+const VINETA = /^(\s*(?:(?:[●⏺•◦⎿└❯>*✻✳✢✶✽·☐☒✔-]|\d+[.)])\s+)*)/;
+
+/** Renglones del PC -> párrafos: une los que el PC partió por su ancho. */
+function parrafos() {
+  const b = term.buffer.active, fin = b.length, r = [];
+  let u, vacia = false;
+  // En el chat basta la pantalla actual; lo anterior ya está en la conversación.
+  for (let i = Math.max(0, fin - (completa ? MAX : term.rows * 2)); i < fin; i++) {
+    let s = leer(b, i);
+    const sigue = b.getLine(i)?.isWrapped;
+    if (sigue && u && !u.tipo) { u.s.push(...s); u.largo = term.cols; continue; }
+    if (u) recortar(u.s);
+    recortar(s);
+    let t = texto(s);
+    if (!t) { if (r.length) vacia = true; u = null; continue; }
+    if (RAYA.test(t)) { if (vacia) r.push({ s: [], t: '' }); vacia = false; r.push({ s: [], t: '─'.repeat(20), tipo: 'raya' }); u = null; continue; }
+    const barras = (t.match(/[│┃┼┬┴]/g) || []).length;
+    // Recuadro: sobran los bordes.
+    if (barras === 2 && /^\s*[│┃].*[│┃]$/.test(t)) {
+      s = sinInicio(s, t.search(/[│┃]/) + 1);
+      s[s.length - 1][0] = s[s.length - 1][0].slice(0, -1);
+      t = texto(recortar(s));
+      if (!t) { vacia = true; u = null; continue; }
+    }
+    const sangria = t.search(/\S/), palabra = t.trimStart().split(' ')[0];
+    if (u && !vacia && !u.tipo && !u.hueco && !/^[⏵⏸/]/.test(palabra) && sangria === u.cuelga && !VINETA.exec(t)[1].trim() && !/^\d/.test(palabra) && barras < 3 && u.largo + 1 + palabra.length >= term.cols - 4) {
+      u.s.push([' ', ''], ...sinInicio(s, sangria));
+      u.largo = t.length;
+      continue;
+    }
+    if (vacia) r.push({ s: [], t: '' });
+    vacia = false;
+    u = { s, largo: t.length, hueco: /\S {4,}\S/.test(t), cuelga: VINETA.exec(t)[1].length, tipo: /[\u2580-\u259f]{2}/.test(t) ? 'arte' : barras > 2 ? 'tabla' : '' };
+    r.push(u);
+  }
+  return r;
+}
+
+// ---------- Conversación ----------
+let completa = false;
+document.getElementById('logo').innerHTML = [' ▐▛███▛█', '▝▜██████▀', ' ▝▝   ▝▝'].map(esc).join('\n');
+const fino = (s) => s.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? `<code>${esc(x.slice(1, -1))}</code>`
+  : esc(x).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (t, a, u) => (a === u ? a : `${a} (${u})`)).replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, '$1<em>$2</em>'))).join('');
+function markdown(s) {
+  const r = [], l = s.split('\n');
+  let p = [];
+  const cierra = () => { if (p.length) r.push(`<p>${p.map(fino).join('<br>')}</p>`); p = []; };
+  for (let i = 0; i < l.length; i++) {
+    const x = l[i], cerca = /^\s*(```+|~~~+)/.exec(x);
+    let m;
+    if (cerca) {
+      cierra();
+      const c = [];
+      while (++i < l.length && !l[i].trim().startsWith(cerca[1])) c.push(l[i]);
+      r.push(`<pre>${esc(c.join('\n'))}</pre>`);
+    } else if (!x.trim()) cierra();
+    else if ((m = /^#{1,6}\s+(.*)/.exec(x))) { cierra(); r.push(`<div class="tt">${fino(m[1])}</div>`); }
+    else if (/^\s*([-*_]\s*){3,}$/.test(x)) { cierra(); r.push('<hr>'); }
+    else if (/^\s*\|.*\|\s*$/.test(x)) {
+      cierra();
+      let f = '';
+      for (; i < l.length && /^\s*\|/.test(l[i]); i++) if (!/^[\s|:-]+$/.test(l[i])) f += '<tr>' + l[i].trim().replace(/^\||\|$/g, '').split('|').map((c) => `<td>${fino(c.trim())}</td>`).join('') + '</tr>';
+      i--;
+      r.push(`<table>${f}</table>`);
+    } else if ((m = /^(\s*)([-*+]|\d+[.)])\s+(.*)/.exec(x))) {
+      cierra();
+      const n = /\d/.test(m[2]);
+      r.push(`<ul style="margin-left:${Math.min(3, m[1].length / 2)}em;margin-bottom:.2em${n ? ';list-style:none;padding-left:.4em' : ''}"><li>${n ? m[2] + ' ' : ''}${fino(m[3])}</li></ul>`);
+    } else p.push(x);
+  }
+  cierra();
+  return r.join('');
+}
+function contar(m) {
+  if (m.reinicia) while (charla.children.length > 1) charla.lastChild.remove();
+  for (const { r, s } of m.m) {
+    let d = charla.lastChild;
+    // Las acciones seguidas se juntan en un renglón.
+    if (r === 'h' && d.className === 'h') { d.n++; d.textContent = `${d.n} acciones · ${s}`; continue; }
+    d = document.createElement('div');
+    d.className = r; d.n = 1;
+    if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
+    if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
+    charla.appendChild(d);
+  }
+  while (charla.children.length > 400) charla.children[1].remove();
+  if (pegado) alFinal();
+  boton();
+}
+/** De la pantalla, solo lo que no está en la conversación: qué hace ahora, o la pregunta que espera respuesta. */
+function loVivo(ps) {
+  const lleno = (i) => { while (ps[i] && !ps[i].t) i++; return i; };
+  const rayas = ps.map((p, i) => (p.tipo === 'raya' ? i : -1)).filter((i) => i >= 0);
+  const fin = rayas[rayas.length - 1], ini = rayas.slice(0, -1).reverse().find((i) => /^\s*[❯!]/.test(ps[lleno(i + 1)]?.t || ''));
+  if (ini === undefined) return rayas.length ? ps.slice(rayas[0]) : ps;
+  const r = [];
+  for (let i = ini - 1; i >= Math.max(0, ini - 14); i--) if (/^\s*[✻✳✢✶✽·*✺+]\s+\S.*…/.test(ps[i].t)) { r.push(...ps.slice(i, ini)); break; }
+  while (r.length && !r[r.length - 1].t) r.pop();
+  // Lo escrito sin enviar; el ejemplo que Claude pone en gris no cuenta.
+  const campo = ps.slice(ini + 1, fin), gris = campo.some((p) => p.s.some(([t, e]) => t.trim() && e.includes('opacity')));
+  const escrito = gris ? '' : campo.map((p) => p.t).join('\n').replace(/^\s*[❯!]\s*/, '').trim();
+  if (escrito) r.push({ s: [], t: '─', tipo: 'raya' }, ...campo);
+  const pie = ps.slice(fin + 1);
+  if (escrito.startsWith('/')) return r.concat(pie);
+  // Del pie solo el modo (automático, plan…), sin las teclas del PC.
+  const modo = pie.find((p) => /⏵⏵|⏸|shift\+tab/.test(p.t)), t = modo?.t.replace(/[⏵⏸]/g, '').split(/\s+[(·]/)[0].trim();
+  return t ? r.concat({ s: [[t, modo.s.find(([x]) => x.includes(t))?.[1] || 'opacity:.6;']], t }) : r;
+}
+
+let reloj, pegado = true;
+const alFinal = () => { caja.scrollTop = caja.scrollHeight; };
+const boton = () => { pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 4; bajar.style.display = pegado ? 'none' : 'block'; };
+let tarda = 0;
+function pintar() { reloj ??= setTimeout(() => { const a = performance.now(); dibujar(); tarda = performance.now() - a; }, Math.max(50, tarda * 4)); }
+function dibujar() {
+  reloj = null;
+  let ps = parrafos();
+  for (const p of ps) if (p.tipo !== 'raya') p.t = texto(recortar(p.s));
+  if (!completa) ps = loVivo(ps);
+  ps.forEach((p, i) => {
+    let css = '';
+    if (!p.tipo) {
+      // Los huecos largos (texto pegado a la derecha en el PC) no caben aquí.
+      if (p.t.length > mias.cols) p.s.forEach((x, j) => { x[0] = x[0].replace(/ {6,}/g, (h, k) => (j || k ? '   ' : h)); });
+      const c = Math.min(p.cuelga || 0, 8);
+      if (c) css = `padding-left:${c}ch;text-indent:-${c}ch`;
+    } else if (p.tipo === 'tabla' && p.t.length > mias.cols) css = `font-size:${Math.max(0.5, mias.cols / p.t.length).toFixed(3)}em`;
+    const html = p.s.map(([t, e]) => (e ? `<span style="${e}">${esc(t)}</span>` : esc(t))).join('');
+    let d = vivo.children[i];
+    if (!d) vivo.appendChild(d = document.createElement('div'));
+    const clave = p.tipo + css + html;
+    if (d.clave === clave) return;
+    d.clave = clave; d.className = p.tipo || ''; d.style.cssText = css; d.innerHTML = html; d.texto = p.tipo === 'raya' ? '' : p.t;
+  });
+  while (vivo.children.length > ps.length) vivo.lastChild.remove();
+  if (pegado) alFinal();
+  boton();
+}
+bajar.onclick = () => { alFinal(); boton(); };
 
 window.recibe = (m) => {
-  if (m.t === 'd') term.write(m.d);
-  else if (m.t === 'pantalla') { term.reset(); ajustar(m.cols, m.rows); term.write(m.data, () => { term.scrollToBottom(); boton(); }); }
-  else if (m.t === 'tam') ajustar(m.cols, m.rows);
-  else if (m.t === 'letra') { base = m.px; mias = { cols: 0, rows: 0 }; medir(); ajustar(term.cols, term.rows); }
+  if (m.t === 'd') term.write(m.d, pintar);
+  else if (m.t === 'pantalla') { term.reset(); term.resize(m.cols, m.rows); term.write(m.data, pintar); }
+  else if (m.t === 'tam') term.resize(m.cols, m.rows);
+  else if (m.t === 'hist') contar(m);
+  else if (m.t === 'modo') { completa = m.completa; charla.style.display = completa ? 'none' : ''; vivo.style.marginTop = completa ? 'auto' : ''; pegado = true; pintar(); }
+  else if (m.t === 'letra') { caja.style.fontSize = m.px + 'px'; medir(); }
   else if (m.t === 'copiar') {
-    const b = term.buffer.active, l = [], fin = m.todo ? b.length : b.viewportY + term.rows;
-    for (let i = m.todo ? 0 : b.viewportY; i < fin; i++) {
-      const f = b.getLine(i); if (!f) continue;
-      const s = f.translateToString(true);
-      if (f.isWrapped && l.length) l[l.length - 1] += s; else l.push(s);
-    }
+    const c = caja.getBoundingClientRect();
+    const l = [...(completa ? [] : charla.children), ...vivo.children].filter((d) => { const r = d.getBoundingClientRect(); return d.texto !== undefined && (m.todo || (r.bottom > c.top && r.top < c.bottom)); }).map((d) => d.texto);
     manda({ t: 'copiado', s: l.join('\n').trim() });
   }
 };
 
-// Desplazarse con el dedo, con inercia.
+// Desplazarse con el dedo, con inercia. Solo con la consola completa, al llegar al borde, si Claude maneja su propio desplazamiento, se le pide a él.
 let y = 0, resto = 0, vel = 0, cuando = 0, anima;
+const propio = () => completa && (term.modes.mouseTrackingMode !== 'none' || term.buffer.active.type === 'alternate');
 function mover(dy) {
-  resto += dy;
-  const h = alto(), n = Math.trunc(resto / h);
+  const antes = caja.scrollTop;
+  caja.scrollTop = antes - dy;
+  const hecho = antes - caja.scrollTop;
+  boton();
+  if (!propio() || Math.abs(dy - hecho) < 1) { resto = 0; return; }
+  resto += dy - hecho;
+  const h = 16, n = Math.trunc(resto / h);
   if (!n) return;
   resto -= n * h;
-  const veces = Math.min(6, Math.abs(n));
-  if (term.modes.mouseTrackingMode !== 'none') manda({ t: 'in', d: (n > 0 ? '\x1b[<64;5;5M' : '\x1b[<65;5;5M').repeat(veces) });
-  else if (term.buffer.active.type === 'alternate') manda({ t: 'in', d: (n > 0 ? '\x1b[A' : '\x1b[B').repeat(veces) });
-  else { term.scrollLines(-n); boton(); }
+  const veces = Math.min(6, Math.abs(n)), raton = term.modes.mouseTrackingMode !== 'none';
+  manda({ t: 'in', d: (n > 0 ? (raton ? '\x1b[<64;5;5M' : '\x1b[A') : raton ? '\x1b[<65;5;5M' : '\x1b[B').repeat(veces) });
 }
 caja.addEventListener('touchstart', (e) => { cancelAnimationFrame(anima); y = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
 caja.addEventListener('touchmove', (e) => {
@@ -88,11 +283,12 @@ caja.addEventListener('touchmove', (e) => {
   mover(n - y); y = n; cuando = e.timeStamp;
 }, { passive: false });
 caja.addEventListener('touchend', (e) => {
-  if (e.timeStamp - cuando > 60 || term.modes.mouseTrackingMode !== 'none' || term.buffer.active.type === 'alternate') return;
+  if (e.timeStamp - cuando > 60) return;
   let antes = performance.now();
   const paso = (a) => {
-    const dt = Math.max(0, Math.min(40, a - antes)); antes = a;
-    mover(vel * dt); vel *= Math.pow(0.996, dt);
+    const dt = Math.max(0, Math.min(40, a - antes)), d = vel * dt, s = caja.scrollTop; antes = a;
+    caja.scrollTop = s - d; boton(); // la inercia no pasa del borde
+    vel *= Math.pow(0.996, dt);
     if (Math.abs(vel) > 0.03) anima = requestAnimationFrame(paso);
   };
   anima = requestAnimationFrame(paso);

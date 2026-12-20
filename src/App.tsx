@@ -72,7 +72,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   useEffect(() => { cargarVinculo().then((x) => { setV(x); con.iniciar(x); }); return () => con.iniciar(null); }, []);
   useEffect(() => con.oir((m) => {
     if (m.t === 'abierta' && m.n === nuevo.current.n) { setAbriendo(false); setChat({ id: m.id, titulo: nuevo.current.titulo }); }
-    else if (m.t === 'error') { setAbriendo(false); Alert.alert('Mando', m.msg); }
+    else if (m.t === 'error' && (!m.n || m.n === nuevo.current.n)) { setAbriendo(false); Alert.alert('Mando', m.msg); }
   }), []);
   useEffect(() => { if (!listo) setAbriendo(false); }, [listo]);
 
@@ -81,7 +81,19 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     if (ruta) { setRuta(ruta.split('/').slice(0, -1).join('/')); return true; }
     return false;
   };
-  useEffect(() => { const s = BackHandler.addEventListener('hardwareBackPress', atras); return () => s.remove(); });
+  // Botón atrás del celular: página anterior; en el inicio, dos veces para salir. Se registra una sola vez para que los menús abiertos respondan antes.
+  const irAtras = useRef(atras), salir = useRef(0);
+  irAtras.current = atras;
+  useEffect(() => {
+    const s = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (irAtras.current()) { salir.current = 0; return true; }
+      if (Date.now() - salir.current < 2000) { salir.current = 0; return false; }
+      salir.current = Date.now();
+      ToastAndroid.show('Pulsa otra vez para salir', ToastAndroid.SHORT);
+      return true;
+    });
+    return () => s.remove();
+  }, []);
   // Al volver a la app fuera de un chat, si hay versión nueva se actualiza.
   useEffect(() => {
     const s = AppState.addEventListener('change', async (x) => {
@@ -92,9 +104,9 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     return () => s.remove();
   }, []);
 
-  const abrir = (r: string, sid?: string, titulo = 'Conversación nueva') => {
-    nuevo.current = { n: ++pedido, titulo };
-    if (con.enviar({ t: 'abrir', n: pedido, ruta: r, sid })) setAbriendo(true);
+  const abrir = (r: string) => {
+    nuevo.current = { n: ++pedido, titulo: 'Conversación nueva' };
+    if (con.enviar({ t: 'abrir', n: pedido, ruta: r })) setAbriendo(true);
     else ToastAndroid.show('Sin conexión con el PC', ToastAndroid.SHORT);
   };
   const desvincular = async () => { await guardarVinculo(null); con.iniciar(null); setV(null); setRuta(''); setChat(null); };

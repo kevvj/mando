@@ -1,6 +1,7 @@
 import { getRandomBytes } from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
+import { avisarAlTerminar, noAvisar } from './avisos';
 
 type Canal = { cifrar(u: Uint8Array): Uint8Array; descifrar(u: Uint8Array): Uint8Array };
 const { canal, deHex } = require('../comun/cifrado') as {
@@ -10,11 +11,12 @@ const { canal, deHex } = require('../comun/cifrado') as {
 
 export type Vinculo = { r: string; s: string; k: string };
 export type Sesion = { id: string; sid: string; ruta: string; estado: string; titulo: string; enPc: boolean; creada: number };
-export type Conversacion = { sid: string; titulo: string; fecha: number; abierta?: string; otraConsola?: boolean };
-export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[]; conversaciones: Conversacion[] };
+export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[] };
 export type Mensaje =
   | ({ t: 'dir' } & Carpeta)
-  | { t: 'hola'; pc: string; raiz: string }
+  | { t: 'hola'; pc: string; raiz: string; version?: number }
+  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string }[] }
+  | { t: 'recibido'; n: number; van: number; ruta?: string }
   | { t: 'sesiones'; lista: Sesion[] }
   | { t: 'abierta'; n: number; id: string }
   | { t: 'pantalla'; id: string; cols: number; rows: number; data: string }
@@ -36,11 +38,13 @@ export function leerQR(txt: string): Vinculo | null {
 export const cargarVinculo = async (): Promise<Vinculo | null> => {
   try { return JSON.parse((await SecureStore.getItemAsync(LLAVE)) ?? 'null'); } catch { return null; }
 };
-export const guardarVinculo = (v: Vinculo | null) => (v ? SecureStore.setItemAsync(LLAVE, JSON.stringify(v)) : SecureStore.deleteItemAsync(LLAVE));
+export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStore.setItemAsync(LLAVE, JSON.stringify(v)) : SecureStore.deleteItemAsync(LLAVE));
 
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos. */
+  version = 1;
   sesiones: Sesion[] = [];
   private v: Vinculo | null = null;
   private ws: WebSocket | null = null;
@@ -109,8 +113,8 @@ class Conexion {
       let m: Mensaje;
       try { m = JSON.parse(new TextDecoder().decode(this.k.descifrar(u))); } catch { this.abrir(); return; }
       clearTimeout(this.vigia);
-      if (m.t === 'hola') { this.pc = m.pc; this.espera = 800; this.poner('listo'); }
-      else if (m.t === 'sesiones') { this.sesiones = m.lista; this.avisar(); }
+      if (m.t === 'hola') { this.pc = m.pc; this.version = m.version ?? 1; this.espera = 800; this.poner('listo'); }
+      else if (m.t === 'sesiones') { const antes = this.sesiones; this.sesiones = m.lista; this.avisar(); if (this.v && this.version >= 2) avisarAlTerminar(this.v, antes, m.lista); }
       for (const f of [...this.oyentes]) f(m);
     };
     ws.onclose = (e) => {

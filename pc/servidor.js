@@ -10,6 +10,7 @@ const { Terminal } = require('@xterm/headless');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 const cfg = require('./config');
 const claude = require('./claude');
+const { Historial } = require('./historial');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -17,6 +18,7 @@ const RAIZ = fs.realpathSync.native(conf.raiz);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sesiones = new Map();
 const celulares = new Set();
+const avisados = new Set(); // servicio de avisos de cada celular (solo mientras Claude trabaja)
 
 const entorno = () => {
   const e = { ...process.env };
@@ -41,16 +43,54 @@ const OCULTAS = new Set(['node_modules', '.git', 'graphify-out', '__pycache__', 
 
 async function listar(rel) {
   const ruta = rutaSegura(rel);
-  const [items, convs, act] = await Promise.all([fs.promises.readdir(ruta, { withFileTypes: true }), claude.conversaciones(ruta), claude.activas()]);
-  const mias = new Map(resumenSesiones(act).map((s) => [s.sid, s.id]));
-  const otras = new Set([...act].filter(([pid]) => ![...sesiones.values()].some((s) => s.p.pid === pid)).map(([, a]) => a.sid));
+  const items = await fs.promises.readdir(ruta, { withFileTypes: true });
   const orden = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
   return {
     ruta: relativa(ruta),
     carpetas: items.filter((i) => i.isDirectory() && !OCULTAS.has(i.name)).map((i) => i.name).sort(orden),
     archivos: items.filter((i) => i.isFile()).map((i) => i.name).sort(orden).slice(0, 300),
-    conversaciones: convs.map((c) => ({ ...c, abierta: mias.get(c.sid), otraConsola: otras.has(c.sid) || undefined })),
   };
+}
+
+// ---------- Archivos que manda el celular ----------
+const ARCHIVOS = path.join(cfg.DIR, 'archivos');
+const MAX_ARCHIVO = 50 * 1024 * 1024;
+fs.mkdirSync(ARCHIVOS, { recursive: true });
+// Para que Claude los lea sin pedir permiso (--add-dir pregunta si se confía en la carpeta).
+const PERMISOS = path.join(cfg.DIR, 'permisos.json');
+fs.writeFileSync(PERMISOS, JSON.stringify({ permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`] } }));
+for (const n of fs.readdirSync(ARCHIVOS)) {
+  const r = path.join(ARCHIVOS, n);
+  try { if (Date.now() - fs.statSync(r).mtimeMs > 30 * 864e5) fs.unlinkSync(r); } catch {}
+}
+
+/** Llega por partes, en orden; se contesta cada una y al final va la ruta. */
+async function recibir(cel, m) {
+  cel.subidas ??= new Map();
+  if (m.cancelar) return tirar(cel, m.n);
+  let a = cel.subidas.get(m.n);
+  if (!a) {
+    if (m.desde !== 0 || cel.subidas.size >= 4) throw new Error('No se pudo recibir el archivo');
+    // Solo el nombre, sin carpetas ni caracteres raros.
+    const nombre = String(m.nombre).normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^[._]+/, '').slice(-80) || 'archivo';
+    a = { ruta: path.join(ARCHIVOS, `${crypto.randomBytes(3).toString('hex')}-${nombre}`), van: 0 };
+    cel.subidas.set(m.n, a);
+  }
+  try {
+    const b = Buffer.from(String(m.b64), 'base64');
+    if (m.desde !== a.van) throw new Error('El archivo llegó incompleto');
+    if (a.van + b.length > MAX_ARCHIVO) throw new Error('El archivo pesa más de 50 MB');
+    a.van += b.length;
+    await fs.promises.appendFile(a.ruta, b);
+  } catch (e) { tirar(cel, m.n); throw e; }
+  if (m.fin) cel.subidas.delete(m.n);
+  cel.enviar({ t: 'recibido', n: m.n, van: a.van, ruta: m.fin ? a.ruta.replace(/\\/g, '/') : undefined });
+}
+function tirar(cel, n) {
+  const a = cel.subidas?.get(n);
+  if (!a) return;
+  cel.subidas.delete(n);
+  fs.unlink(a.ruta, () => {});
 }
 
 // ---------- Sesiones ----------
@@ -59,13 +99,14 @@ function resumenSesiones(act) {
     const a = act.get(s.p.pid);
     return {
       id: s.id, sid: a?.sid || s.sid, ruta: relativa(s.cwd), estado: a?.estado || 'idle',
-      titulo: a?.nombre || s.titulo || 'Conversación nueva', enPc: [...s.vistas].some((v) => v.pc), creada: s.creada,
+      titulo: s.nombre || a?.nombre || s.titulo || 'Conversación nueva', enPc: [...s.vistas].some((v) => v.pc), creada: s.creada,
     };
   });
 }
 
 function crear({ cwd, args, titulo, sid, cols = 110, rows = 32 }) {
   const id = crypto.randomBytes(6).toString('hex');
+  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...args];
   const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: entorno() });
   const term = new Terminal({ cols, rows, scrollback: 3000, allowProposedApi: true });
   const ser = new SerializeAddon();
@@ -99,7 +140,9 @@ function volcar(s) {
   s.cola = '';
   if (!d) return;
   s.term.write(d);
-  for (const v of s.vistas) if (v.lista) v.enviar({ t: 'd', id: s.id, d }); else v.pend += d;
+  // Con nombre puesto desde el celular, la pestaña no toma el de Claude.
+  const dPc = s.nombre ? d.replace(/\x1b\][012];[^\x07\x1b]*(\x07|\x1b\\)/g, '') : d;
+  for (const v of s.vistas) { const x = v.pc ? dPc : d; if (v.lista) v.enviar({ t: 'd', id: s.id, d: x }); else v.pend += x; }
 }
 
 /** Pantalla completa, en orden con lo que sigue llegando. */
@@ -118,9 +161,9 @@ function pantalla(s, vistas) {
   });
 }
 
-/** La consola tiene un solo tamaño: manda el último que la usó. */
+/** La consola tiene un solo tamaño: el de la pestaña del PC. El celular solo lo pone si no hay pestaña; si la hay, reacomoda el texto él mismo. */
 function usar(s, v) {
-  if (!v?.cols) return;
+  if (!v?.cols || (!v.pc && [...s.vistas].some((x) => x.pc))) return;
   s.duena = v;
   const cols = Math.min(400, Math.max(20, v.cols | 0)), rows = Math.min(200, Math.max(8, v.rows | 0));
   if (cols === s.cols && rows === s.rows) return;
@@ -135,14 +178,39 @@ function usar(s, v) {
 
 function mirar(s, v) {
   s.vistas.add(v);
+  if (v.pc && s.nombre) v.enviar({ t: 'd', id: s.id, d: rotulo(s) });
+  v.conHist = false;
   usar(s, v);
   pantalla(s, [v]);
   avisarCambio();
 }
 
+const rotulo = (s) => `\x1b]0;${s.nombre}\x07`;
+function nombrar(s, nombre) {
+  s.nombre = String(nombre).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, 80);
+  if (s.nombre) for (const v of s.vistas) if (v.pc) v.enviar({ t: 'd', id: s.id, d: rotulo(s) });
+  avisarCambio();
+}
+
+/** La conversación (no la pantalla) para los celulares que la están viendo. */
+async function contar(s) {
+  if (s.contando) return;
+  s.contando = true;
+  try {
+    const cels = [...s.vistas].filter((v) => !v.pc);
+    if (!cels.length) return;
+    s.hist ??= new Historial(s.cwd);
+    const n = await s.hist.leer((await claude.activas()).get(s.p.pid)?.sid || s.sid);
+    for (const v of cels) {
+      if (!v.conHist) { v.conHist = true; v.enviar({ t: 'hist', id: s.id, reinicia: true, m: s.hist.items }); } else if (n) v.enviar({ t: 'hist', id: s.id, ...n });
+    }
+  } finally { s.contando = false; }
+}
+setInterval(() => { for (const s of sesiones.values()) contar(s).catch((e) => log('historial:', e.message)); }, 700);
+
 function soltar(s, v) {
   if (!s.vistas.delete(v)) return;
-  if (s.duena === v) { s.duena = null; const otra = [...s.vistas].at(-1); if (otra) usar(s, otra); }
+  if (s.duena === v) { s.duena = null; const otra = [...s.vistas].findLast((x) => x.pc) || [...s.vistas].at(-1); if (otra) usar(s, otra); }
   // Cerrar la pestaña del PC cierra la consola, como siempre, salvo que el celular la esté viendo.
   if (v.pc && !s.vistas.size) s.p.kill();
   avisarCambio();
@@ -182,6 +250,7 @@ async function atender(cel, m) {
   const s = m.id && sesiones.get(m.id);
   if (m.id && !s) return cel.enviar({ t: 'fin', id: m.id });
   switch (m.t) {
+    case 'archivo': return recibir(cel, m);
     case 'dir': return cel.enviar({ t: 'dir', ...(await listar(m.ruta)) });
     case 'sesiones': return cel.enviar({ t: 'sesiones', lista: resumenSesiones(await claude.activas()) });
     case 'abrir': return cel.enviar({ t: 'abierta', n: m.n, id: (await abrir(m)).id });
@@ -202,6 +271,7 @@ async function atender(cel, m) {
       return;
     }
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
+    case 'nombre': return nombrar(s, m.s);
     case 'cerrar': return s.p.kill();
   }
 }
@@ -210,13 +280,15 @@ let cambio;
 function avisarCambio() {
   cambio ??= setTimeout(async () => {
     cambio = null;
-    if (!celulares.size) return;
+    if (!celulares.size && !avisados.size) return;
     const lista = resumenSesiones(await claude.activas());
     const txt = JSON.stringify(lista);
     for (const c of celulares) if (c.ultimaLista !== txt) { c.ultimaLista = txt; c.enviar({ t: 'sesiones', lista }); }
+    const corta = JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: s.estado })));
+    for (const c of avisados) if (c.ultima !== corta) { c.ultima = corta; c.enviar(corta); }
   }, 250);
 }
-setInterval(() => celulares.size && avisarCambio(), 2500); // título y estado (trabajando / esperando)
+setInterval(() => (celulares.size || avisados.size) && avisarCambio(), 2500); // título y estado (trabajando / esperando)
 
 // ---------- Relé ----------
 let espera = 1000;
@@ -228,8 +300,9 @@ function conectar() {
   const fuera = (id) => {
     const c = cels.get(id);
     if (!c) return;
-    cels.delete(id); celulares.delete(c);
+    cels.delete(id); celulares.delete(c); avisados.delete(c);
     if (c.s) soltar(c.s, c);
+    for (const n of [...(c.subidas?.keys() || [])]) tirar(c, n);
   };
   ws.on('open', () => { espera = 1000; latido(); log('conectado al relé'); });
   ws.on('ping', latido);
@@ -239,6 +312,19 @@ function conectar() {
     const mandar = (u8) => { const cab = Buffer.alloc(4); cab.writeUInt32BE(id); if (ws.readyState === 1) ws.send(Buffer.concat([cab, u8])); };
     let c = cels.get(id);
     if (!c) {
+      // 17 bytes: el servicio de avisos. Solo recibe, cifrado con AES-GCM; sin la clave no lee nada.
+      if (cuerpo.length === 17) {
+        const sal = crypto.randomBytes(16);
+        const llave = crypto.createHash('sha512').update(Buffer.concat([Buffer.from('mando-avisos\0'), Buffer.from(conf.clave, 'hex'), cuerpo, sal])).digest().subarray(0, 32);
+        c = { aviso: true, enviar: (txt) => {
+          const iv = crypto.randomBytes(12), x = crypto.createCipheriv('aes-256-gcm', llave, iv);
+          mandar(Buffer.concat([iv, x.update(txt, 'utf8'), x.final(), x.getAuthTag()]));
+        } };
+        cels.set(id, c);
+        avisados.add(c);
+        mandar(sal);
+        return avisarCambio();
+      }
       if (cuerpo.length !== 16) return;
       const sal = crypto.randomBytes(16);
       const k = canal(deHex(conf.clave), cuerpo, new Uint8Array(sal), true);
@@ -246,6 +332,7 @@ function conectar() {
       cels.set(id, c);
       return mandar(sal);
     }
+    if (c.aviso) return;
     let m;
     try { m = JSON.parse(Buffer.from(c.k.descifrar(cuerpo)).toString('utf8')); } catch {
       log('celular rechazado: clave incorrecta');
@@ -253,7 +340,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ) }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 2 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));
@@ -285,10 +372,9 @@ local.on('connection', (ws) => {
         s = m.t === 'ver' ? sesiones.get(m.id) : crear({ cwd: m.cwd, args: m.args, cols: m.cols, rows: m.rows });
         if (!s) return v.enviar({ t: 'fin' });
         v.cols = m.cols; v.rows = m.rows;
-        // Si el celular la abrió y la está usando, la pestaña no le cambia el tamaño.
-        if (s.duena && !s.duena.pc) { s.vistas.add(v); pantalla(s, [v]); avisarCambio(); } else mirar(s, v);
+        mirar(s, v);
       } else if (m.t === 'in' && s) { if (!/^(\x1b\[[IO]|\x1b\[\?[\d;]*c|\x1b\[\d+;\d+R)+$/.test(m.d)) usar(s, v); s.p.write(m.d); }
-      else if (m.t === 'tam' && s) { v.cols = m.cols; v.rows = m.rows; if (!s.duena || s.duena === v) usar(s, v); }
+      else if (m.t === 'tam' && s) { v.cols = m.cols; v.rows = m.rows; if (!s.duena?.pc || s.duena === v) usar(s, v); }
       else if (m.t === 'recargar') {
         conf = cfg.leer();
         relé?.terminate();

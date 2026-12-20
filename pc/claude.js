@@ -42,8 +42,10 @@ async function resumen(archivo, st) {
   return r;
 }
 
+const carpeta = (ruta) => path.join(CASA, 'projects', ruta.replace(/[^a-zA-Z0-9]/g, '-'));
+
 async function conversaciones(ruta) {
-  const dir = path.join(CASA, 'projects', ruta.replace(/[^a-zA-Z0-9]/g, '-'));
+  const dir = carpeta(ruta);
   let nombres;
   try { nombres = await fsp.readdir(dir); } catch { return []; }
   const todas = await Promise.all(nombres.filter((n) => /^[0-9a-f-]{36}\.jsonl$/.test(n)).map(async (n) => {
@@ -77,4 +79,4 @@ async function activas() {
   return m;
 }
 
-module.exports = { conversaciones, activas };
+module.exports = { carpeta, conversaciones, activas };

@@ -7,6 +7,10 @@ type Native = {
   clearUpdateNotice(): void;
   openInstallPermission(): void;
   installApk(path: string): Promise<void>;
+  nombreArchivo?(uri: string): string | null;
+  vigilar?(url: string, clave: string, lista: string): void;
+  viendo?(id: string): void;
+  dejar?(): void;
   installError(): string | null;
 };
 

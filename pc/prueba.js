@@ -63,8 +63,8 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
 
   cel.enviar({ t: 'dir', ruta: '' });
   const d = await cel.espera((x) => x.t === 'dir', 'carpetas');
-  assert(d.carpetas.includes('mando') && d.conversaciones.length);
-  console.log('✓ carpetas:', d.carpetas.length, 'conversaciones:', d.conversaciones.length);
+  assert(d.carpetas.includes('mando'));
+  console.log('✓ carpetas:', d.carpetas.length);
   for (const r of ['..', '../..', 'C:\\Windows', 'ghost/../../..']) {
     const antes = cel.m.length;
     cel.enviar({ t: 'dir', ruta: r });
@@ -76,7 +76,7 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   const { id } = await cel.espera((x) => x.t === 'abierta', 'abierta');
   cel.enviar({ t: 'ver', id, cols: 46, rows: 40 });
   const p = await cel.espera((x) => x.t === 'pantalla', 'pantalla');
-  assert.equal(p.cols, 46);
+  assert.equal(p.cols, 46, 'sin pestaña manda el celular');
   const pc = buzon();
   const w = new WebSocket(`ws://127.0.0.1:${c.puerto}`, { headers: { 'x-mando': c.local } });
   w.on('message', (x) => pc.meter(JSON.parse(x)));
@@ -90,14 +90,44 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   await Promise.all([hasta(cel, /3[.,\s]?702/, 'respuesta en el celular', 90000), hasta(pc, /3[.,\s]?702/, 'respuesta en el PC', 90000)]);
   console.log('✓ lo escrito en el celular y la respuesta salen en ambos');
 
-  w.send(JSON.stringify({ t: 'in', d: 'x' }));
   await cel.espera((x) => x.t === 'tam' && x.cols === 120, 'tamaño del PC');
-  console.log('✓ al escribir en el PC recupera su tamaño');
-  const n = cel.m.length;
-  cel.enviar({ t: 'dir', ruta: '' });
-  const d2 = await cel.espera((x) => x.t === 'dir' && cel.m.indexOf(x) >= n, 'lista');
-  assert(d2.conversaciones.some((x) => x.abierta === id), 'la conversación nueva aparece como abierta');
-  console.log('✓ queda guardada en la carpeta');
+  cel.enviar({ t: 'tam', id, cols: 50, rows: 40 });
+  cel.enviar({ t: 'sesiones' });
+  await new Promise((r) => setTimeout(r, 500));
+  assert(!pc.m.some((x) => x.cols && x.cols !== 120), 'el PC nunca cambia de tamaño');
+  console.log('✓ el celular no le cambia el tamaño al PC');
+
+  const datos = crypto.randomBytes(300000), k = 192 * 1024;
+  cel.enviar({ t: 'archivo', n: 7, nombre: '../../mi foto ñ.png', desde: 0, b64: datos.subarray(0, k).toString('base64') });
+  await cel.espera((x) => x.t === 'recibido' && x.van === k, 'primera parte');
+  cel.enviar({ t: 'archivo', n: 7, desde: k, fin: true, b64: datos.subarray(k).toString('base64') });
+  const { ruta } = await cel.espera((x) => x.t === 'recibido' && x.ruta, 'archivo');
+  assert(path.resolve(ruta).startsWith(path.join(dir, 'archivos') + path.sep) && /-mi_foto_ñ\.png$/.test(ruta), ruta);
+  assert(fs.readFileSync(ruta).equals(datos));
+  cel.enviar({ t: 'archivo', n: 8, nombre: 'x', desde: 5, b64: '' });
+  await cel.espera((x) => x.t === 'error' && x.n === 8, 'rechazo de parte suelta');
+  console.log('✓ recibe archivos del celular');
+  const charla = () => cel.m.filter((x) => x.t === 'hist').flatMap((x) => x.m);
+  const dijo = () => charla().some((x) => x.r === 'a' && /3[.,\s]?702/.test(x.s));
+  if (!dijo()) await cel.espera(dijo, 'conversación');
+  assert.equal(charla().filter((x) => x.r === 'u').length, 1);
+  console.log('✓ la conversación llega aparte de la pantalla');
+
+  const av = buzon(), mia = crypto.randomBytes(17);
+  let llave;
+  const wa = new WebSocket(`${c.rele}/cel/${c.sala}`);
+  wa.on('message', (x, bin) => {
+    if (!bin) return wa.send(mia);
+    if (!llave) { llave = crypto.createHash('sha512').update(Buffer.concat([Buffer.from('mando-avisos\0'), Buffer.from(c.clave, 'hex'), mia, x])).digest().subarray(0, 32); return; }
+    const y = crypto.createDecipheriv('aes-256-gcm', llave, x.subarray(0, 12));
+    y.setAuthTag(x.subarray(-16));
+    av.meter({ lista: JSON.parse(y.update(x.subarray(12, -16), undefined, 'utf8') + y.final('utf8')) });
+  });
+  await av.espera((x) => x.lista?.some((s) => s.id === id), 'lista para avisos');
+  cel.enviar({ t: 'nombre', id, s: 'Mi\x07pestaña' });
+  await av.espera((x) => x.lista?.some((s) => s.titulo === 'Mi pestaña'), 'nombre nuevo');
+  await pc.espera((x) => x.t === 'd' && x.d === '\x1b]0;Mi pestaña\x07', 'nombre en la pestaña');
+  console.log('✓ avisos cifrados y cambio de nombre');
   cel.enviar({ t: 'cerrar', id });
   await Promise.all([cel.espera((x) => x.t === 'fin', 'fin'), pc.espera((x) => x.t === 'fin', 'fin en el PC')]);
   console.log('✓ cierre en ambos');

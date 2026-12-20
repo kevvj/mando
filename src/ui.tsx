@@ -1,16 +1,18 @@
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, BackHandler, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 export const C = { bg: '#000000', panel: '#121212', panel2: '#1E1E1E', line: '#2A2A2A', text: '#FFFFFF', dim: '#8C8C8C', ok: '#4ADE80', aviso: '#FBBF24', mal: '#F87171' };
 
+// Íconos de Fontfine (línea). Solo los trazos que se usan: el paquete completo pesaría demasiado en la app.
 const D = {
-  atras: 'M15 5l-7 7 7 7',
-  carpeta: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
-  chat: 'M4 5h16v11H10l-5 4v-4H4z',
-  puntos: 'M12 5v.01M12 12v.01M12 19v.01',
-  enviar: 'M12 19V5M6 11l6-6 6 6',
-  ir: 'M9 5l7 7-7 7',
-  consola: 'M4 6l6 6-6 6M13 18h7',
+  atras: 'M15 6l-6 6 6 6', // chevron-left
+  carpeta: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z', // folder
+  puntos: 'M12 5.5v.01M12 12v.01M12 18.5v.01', // ellipsis-vertical
+  enviar: 'M12 19V5M6 11l6-6 6 6', // arrow-up
+  clip: 'M16.5 7v8a4.5 4.5 0 0 1-9 0V6.5a3 3 0 0 1 6 0v8a1.5 1.5 0 0 1-3 0V7.5', // paperclip
+  ir: 'M9 6l6 6-6 6', // chevron-right
+  consola: 'M4 6l6 6-6 6M12 18h8', // terminal
 };
 export function Icono({ n, size = 22, color = C.text, w = 2 }: { n: keyof typeof D; size?: number; color?: string; w?: number }) {
   return (
@@ -31,8 +33,15 @@ export function Btn({ label, onPress, primary, style }: { label: string; onPress
 export const Barra = ({ p }: { p: number }) => (
   <View style={s.bar}><View style={[s.barFill, { width: `${Math.round(p * 100)}%` }]} /></View>
 );
+/** Atrás cierra lo que está encima, sin salir de la página. */
+function useAtras(cerrar: () => void) {
+  const f = useRef(cerrar);
+  f.current = cerrar;
+  useEffect(() => { const s = BackHandler.addEventListener('hardwareBackPress', () => { f.current(); return true; }); return () => s.remove(); }, []);
+}
 /** Menú sencillo que sale desde abajo. */
 export function Menu({ items, onClose }: { items: { label: string; peligro?: boolean; onPress: () => void }[]; onClose: () => void }) {
+  useAtras(onClose);
   return (
     <Pressable style={s.fondo} onPress={onClose}>
       <View style={s.menu}>
@@ -45,6 +54,25 @@ export function Menu({ items, onClose }: { items: { label: string; peligro?: boo
     </Pressable>
   );
 }
+/** Pide un texto corto. */
+export function Pedir({ titulo, valor, onOk, onClose }: { titulo: string; valor: string; onOk: (s: string) => void; onClose: () => void }) {
+  useAtras(onClose);
+  const [t, setT] = useState(valor);
+  const ok = () => { if (t.trim()) onOk(t.trim()); onClose(); };
+  return (
+    <Pressable style={s.fondo} onPress={onClose}>
+      <Pressable style={[s.menu, { padding: 20, gap: 14 }]}>
+        <Text style={{ color: C.text, fontSize: 17, fontWeight: '600' }}>{titulo}</Text>
+        <TextInput value={t} onChangeText={setT} autoFocus selectTextOnFocus maxLength={80} onSubmitEditing={ok} returnKeyType="done"
+          style={{ color: C.text, fontSize: 16, backgroundColor: C.panel2, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 }} />
+        <Btn primary label="Guardar" onPress={ok} />
+      </Pressable>
+    </Pressable>
+  );
+}
+export const confirmarCierre = (onOk: () => void) => Alert.alert('¿Cerrar la pestaña?', 'También se cierra en el PC. Si Claude está trabajando, se detiene. La conversación queda guardada.', [
+  { text: 'Cancelar', style: 'cancel' }, { text: 'Cerrar', style: 'destructive', onPress: onOk },
+]);
 const s = StyleSheet.create({
   btn: { backgroundColor: C.panel2, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 22, alignItems: 'center' },
   btnText: { color: C.text, fontSize: 16, fontWeight: '600' },

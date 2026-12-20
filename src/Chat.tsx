@@ -1,11 +1,13 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
+import { viendoChat } from './avisos';
 import { con, type Sesion } from './conexion';
 import html from './consola/html';
 import { ESTADO } from './Explorador';
-import { C, Icono, Menu } from './ui';
+import { C, confirmarCierre, Icono, Menu, Pedir } from './ui';
 
 // [texto, lo que se manda a la consola, descripción]
 const TECLAS: [string, string, string][] = [
@@ -14,6 +16,7 @@ const TECLAS: [string, string, string][] = [
   ['Ctrl+O', '\x0f', 'Ver detalles'], ['Ctrl+C', '\x03', 'Control C'],
 ];
 const borradores = new Map<string, string>();
+const adjuntos = new Map<string, Adjunto[]>();
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.SHORT);
 let letra = 12;
 
@@ -24,22 +27,33 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
   const vivo = useRef(listo);
   vivo.current = listo;
   const [txt, setTxt] = useState(borradores.get(id) ?? '');
+  const [adj, setAdj] = useState<Adjunto[]>(() => (adjuntos.get(id) ?? []).filter((a) => a.ruta));
+  const quedan = useRef(adj);
+  const ponAdj = (l: Adjunto[]) => { quedan.current = l; adjuntos.set(id, l); setAdj(l); };
+  const [nombrar, setNombrar] = useState(false);
+  const [completa, setCompleta] = useState(false);
   const [menu, setMenu] = useState(false);
   const pasar = (m: object) => web.current?.injectJavaScript(`window.recibe(${JSON.stringify(m)});true;`);
   const ver = () => { if (vivo.current && tam.current) viendo.current = con.enviar({ t: 'ver', id, ...tam.current }); };
 
   useEffect(() => con.oir((m) => {
-    if ((m.t === 'd' || m.t === 'pantalla' || m.t === 'tam') && m.id === id) pasar(m);
+    if ((m.t === 'd' || m.t === 'hist' || m.t === 'pantalla' || m.t === 'tam') && m.id === id) pasar(m);
     else if (m.t === 'fin' && m.id === id) { aviso('La conversación se cerró. Queda guardada.'); atras(); }
   }), [id]);
   // Tras reconectar, el PC ya no sabe qué se estaba viendo.
+  useEffect(() => { if (listo) pasar({ t: 'modo', completa: completa || con.version < 2 }); }, [listo]);
   useEffect(() => { if (listo) ver(); else viendo.current = false; }, [listo, id]);
-  useEffect(() => () => { con.enviar({ t: 'soltar' }); }, [id]);
+  useEffect(() => () => { con.enviar({ t: 'soltar' }); quedan.current = quedan.current.filter((a) => a.ruta); adjuntos.set(id, quedan.current); }, [id]);
+  useEffect(() => {
+    viendoChat(id);
+    const s = AppState.addEventListener('change', (x) => { if (x === 'active') viendoChat(id); });
+    return () => { s.remove(); viendoChat(''); };
+  }, [id]);
   useEffect(() => { borradores.set(id, txt); }, [txt, id]);
 
   const deWeb = async (raw: string) => {
     const m = JSON.parse(raw);
-    if (m.t === 'lista') { if (letra !== 12) pasar({ t: 'letra', px: letra }); }
+    if (m.t === 'lista') { pasar({ t: 'modo', completa: completa || con.version < 2 }); if (letra !== 12) pasar({ t: 'letra', px: letra }); }
     else if (m.t === 'tam') {
       tam.current = { cols: m.cols, rows: m.rows };
       if (viendo.current) con.enviar({ t: 'tam', id, ...tam.current }); else ver();
@@ -47,14 +61,31 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
     else if (m.t === 'copiado') { await Clipboard.setStringAsync(m.s); aviso('Copiado'); }
   };
   const enviar = () => {
-    const ok = txt.trim() ? con.enviar({ t: 'texto', id, s: txt.trimEnd() }) : con.enviar({ t: 'in', id, d: '\r' });
-    if (ok) setTxt(''); else aviso('Sin conexión con el PC');
+    if (adj.some((a) => !a.ruta)) return aviso('Espera a que termine de subir');
+    const s = [txt.trimEnd(), ...adj.map((a) => a.ruta)].filter(Boolean).join('\n');
+    const ok = s.trim() ? con.enviar({ t: 'texto', id, s }) : con.enviar({ t: 'in', id, d: '\r' });
+    if (ok) { setTxt(''); ponAdj([]); } else aviso('Sin conexión con el PC');
+  };
+  const quitar = (n: number) => ponAdj(quedan.current.filter((a) => a.n !== n));
+  const adjuntar = async () => {
+    if (!listo) return aviso('Sin conexión con el PC');
+    if (con.version < 2) return aviso('Reinicia Mando en el PC para poder enviar archivos');
+    try {
+      const nuevos = (await elegir()).map((f) => ({ f, n: nuevoN(), nombre: nombreDe(f), p: 0 }));
+      ponAdj([...quedan.current, ...nuevos.map(({ f, ...a }) => a)]);
+      const cambia = (n: number, c: Partial<Adjunto>) => ponAdj(quedan.current.map((a) => (a.n === n ? { ...a, ...c } : a)));
+      for (const { f, n, nombre } of nuevos) {
+        const sigue = () => quedan.current.some((a) => a.n === n);
+        if (!sigue()) continue;
+        try {
+          const ruta = await subir(f, nombre, (p) => { if (sigue()) cambia(n, { p }); }, sigue);
+          if (ruta && sigue()) cambia(n, { ruta });
+        } catch (x) { if (sigue()) { quitar(n); aviso((x as Error).message); } }
+      }
+    } catch (x) { aviso((x as Error).message); }
   };
   const zoom = (d: number) => { letra = Math.min(20, Math.max(8, letra + d)); pasar({ t: 'letra', px: letra }); };
-  const cerrar = () => Alert.alert('¿Cerrar la conversación?', 'También se cierra su pestaña en el PC. Si Claude está trabajando, se detiene. Queda guardada.', [
-    { text: 'Cancelar', style: 'cancel' },
-    { text: 'Cerrar', style: 'destructive', onPress: () => { con.enviar({ t: 'cerrar', id }); } },
-  ]);
+  const modo = (c: boolean) => { setCompleta(c); pasar({ t: 'modo', completa: c }); };
   const est = ESTADO[sesion?.estado ?? ''];
 
   return (
@@ -81,18 +112,34 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
           </Pressable>
         ))}
       </ScrollView>
+      {adj.length > 0 && (
+        <ScrollView horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={e.teclas}>
+          {adj.map((a) => (
+            <Pressable key={a.n} onPress={() => quitar(a.n)} accessibilityLabel={`Quitar ${a.nombre}`} style={[e.tecla, { flexDirection: 'row', gap: 8 }]}>
+              <Text style={[e.tt, { maxWidth: 180 }]} numberOfLines={1} ellipsizeMode="middle">{a.nombre}</Text>
+              <Text style={{ color: C.dim, fontSize: 13 }}>{a.ruta ? '✕' : `${Math.round(a.p * 100)}%`}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       <View style={e.pie}>
+        <Pressable onPress={adjuntar} accessibilityLabel="Adjuntar archivos" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="clip" color={C.dim} /></Pressable>
         <TextInput style={e.campo} value={txt} onChangeText={setTxt} placeholder="Escríbele a Claude" placeholderTextColor={C.dim} multiline autoCapitalize="sentences" />
         <Pressable onPress={enviar} accessibilityLabel="Enviar" style={({ pressed }) => [e.env, (pressed || !listo) && { opacity: 0.5 }]}><Icono n="enviar" color="#000" /></Pressable>
       </View>
       {menu && <Menu onClose={() => setMenu(false)} items={[
         ...(sesion?.enPc ? [] : [{ label: 'Abrir pestaña en el PC', onPress: () => { con.enviar({ t: 'pc', id }); } }]),
+        ...(con.version < 2 ? [] : [
+          { label: 'Cambiar nombre', onPress: () => setNombrar(true) },
+          { label: completa ? 'Ver solo la conversación' : 'Ver la consola completa', onPress: () => modo(!completa) },
+        ]),
         { label: 'Letra más grande', onPress: () => zoom(1) },
         { label: 'Letra más pequeña', onPress: () => zoom(-1) },
         { label: 'Copiar lo que se ve', onPress: () => pasar({ t: 'copiar' }) },
         { label: 'Copiar todo', onPress: () => pasar({ t: 'copiar', todo: true }) },
-        { label: 'Cerrar conversación', peligro: true, onPress: cerrar },
+        { label: 'Cerrar pestaña', peligro: true, onPress: () => confirmarCierre(() => { con.enviar({ t: 'cerrar', id }); }) },
       ]} />}
+      {nombrar && <Pedir titulo="Nombre de la pestaña" valor={sesion?.titulo ?? titulo} onClose={() => setNombrar(false)} onOk={(s) => { con.enviar({ t: 'nombre', id, s }); }} />}
     </View>
   );
 }
@@ -106,5 +153,6 @@ const e = StyleSheet.create({
   tt: { color: C.text, fontSize: 14 },
   pie: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 10, paddingBottom: 8 },
   campo: { flex: 1, color: C.text, fontSize: 16, backgroundColor: C.panel, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 11, maxHeight: 140 },
+  adj: { width: 36, height: 46, alignItems: 'center', justifyContent: 'center' },
   env: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' },
 });

@@ -2,6 +2,7 @@ package app.mando.nativekit
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -21,6 +22,15 @@ class MandoModule : Module() {
     Function("canInstall") { SelfUpdate.canInstall(ctx) }
     Function("clearUpdateNotice") { SelfUpdate.clearNotice(ctx) }
     Function("openInstallPermission") { SelfUpdate.openPermission(ctx) }
+    Function("nombreArchivo") { uri: String ->
+      ctx.contentResolver.query(Uri.parse(uri), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }
+    Function("vigilar") { url: String, clave: String, lista: String -> Avisos.empezar(ctx, url, clave, lista) }
+    Function("viendo") { id: String ->
+      Avisos.viendo = id
+      if (id.isNotEmpty()) ctx.getSystemService(android.app.NotificationManager::class.java).cancel(id, 1)
+    }
+    Function("dejar") { Avisos.parar(ctx) }
     Function("installError") { SelfUpdate.lastError }
     AsyncFunction("installApk") { path: String ->
       SelfUpdate.lastError = null
