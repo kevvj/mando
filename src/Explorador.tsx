@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { activarAdmin } from './Admin';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
 import Muneco from './Muneco';
@@ -12,9 +12,11 @@ const cache = new Map<string, Carpeta>();
 type Props = {
   ruta: string; sesiones: Sesion[]; listo: boolean; abriendo: boolean;
   ir: (r: string) => void; atras: () => void; verChat: (id: string, titulo: string) => void;
-  abrir: (ruta: string) => void; olvidar: () => void;
+  abrir: (ruta: string) => void; olvidar: () => void; carga: (si: boolean) => void;
 };
-export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, olvidar }: Props) {
+/** Un renglón de la lista. Solo se dibujan los que están cerca de la pantalla. */
+type Renglon = { k: string } & ({ t: 'uso' } | { t: 'hueco' } | { t: 'sec'; s: string } | { t: 'ver'; s: string } | { t: 'sesion'; s: Sesion } | { t: 'carpeta'; s: string } | { t: 'archivo'; s: string });
+export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, olvidar, carga }: Props) {
   const [d, setD] = useState<Carpeta | undefined>(cache.get(ruta));
   const [cargando, setCargando] = useState(false);
   const [archivos, setArchivos] = useState(false);
@@ -29,6 +31,30 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
   }), [ruta]);
   useEffect(() => { if (listo) pedir(); else setCargando(false); }, [listo, pedir]);
 
+  useEffect(() => { carga(cargando); return () => carga(false); }, [cargando]);
+
+  const renglones = useMemo(() => {
+    const r: Renglon[] = [];
+    if (!ruta) r.push({ k: 'uso', t: 'uso' });
+    if (sesiones.length) r.push({ k: 'sec-s', t: 'sec', s: 'Abiertas ahora' }, ...sesiones.map((s) => ({ k: 's' + s.id, t: 'sesion' as const, s })));
+    if (!d) r.push({ k: 'sec-c', t: 'sec', s: ruta ? 'Carpetas' : 'Tus proyectos' }, ...[0, 1, 2, 3, 4, 5].map((i) => ({ k: 'h' + i, t: 'hueco' as const })));
+    if (d?.carpetas.length) r.push({ k: 'sec-c', t: 'sec', s: ruta ? 'Carpetas' : 'Tus proyectos' }, ...d.carpetas.map((s) => ({ k: 'c' + s, t: 'carpeta' as const, s })));
+    if (d?.archivos.length) r.push({ k: 'ver', t: 'ver', s: archivos ? 'Ocultar archivos' : `Ver archivos (${d.archivos.length})` });
+    if (archivos && d) r.push(...d.archivos.map((s) => ({ k: 'a' + s, t: 'archivo' as const, s })));
+    return r;
+  }, [ruta, sesiones, d, archivos]);
+  const pinta = ({ item: x }: { item: Renglon }) => {
+    switch (x.t) {
+      case 'uso': return <Uso />;
+      case 'hueco': return <View style={[e.fila, { opacity: 0.6 }]}><View style={[e.relleno, { width: 20 }]} /><View style={[e.relleno, { width: '45%' }]} /></View>;
+      case 'sec': return <Text style={e.sec}>{x.s}</Text>;
+      case 'ver': return <Pressable onPress={() => setArchivos(!archivos)}><Text style={e.sec}>{x.s}</Text></Pressable>;
+      case 'archivo': return <Text style={e.arch}>{x.s}</Text>;
+      case 'carpeta': return <Fila icono="carpeta" titulo={x.s} onPress={() => ir(ruta ? `${ruta}/${x.s}` : x.s)} />;
+      case 'sesion': return <Fila icono="consola" titulo={x.s.titulo} sub={`${ESTADO[x.s.estado]?.[0] ?? 'Abierta'} · ${x.s.ruta || 'Proyectos'}`} punto={ESTADO[x.s.estado]?.[1] ?? C.dim} onPress={() => verChat(x.s.id, x.s.titulo)} onMas={() => setDe(x.s)} />;
+    }
+  };
+
   const nombre = ruta ? ruta.split('/').pop()! : 'Proyectos';
 
   return (
@@ -42,20 +68,12 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         {!ruta && <Muneco alto={36} estado={listo ? ['waiting', 'busy', 'shell'].find((x) => sesiones.some((s) => s.estado === x)) ?? 'idle' : ''} />}
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
       </View>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={cargando && !!d} onRefresh={pedir} colors={['#000']} />}>
-        {!ruta && <Uso />}
-        {!!sesiones.length && <Text style={e.sec}>Abiertas ahora</Text>}
-        {sesiones.map((s) => (
-          <Fila key={s.id} icono="consola" titulo={s.titulo} sub={`${ESTADO[s.estado]?.[0] ?? 'Abierta'} · ${s.ruta || 'Proyectos'}`} punto={ESTADO[s.estado]?.[1] ?? C.dim} onPress={() => verChat(s.id, s.titulo)} onMas={() => setDe(s)} />
-        ))}
-        {!d && listo && <ActivityIndicator color={C.text} style={{ marginTop: 40 }} />}
-        {!!d?.carpetas.length && <Text style={e.sec}>{ruta ? 'Carpetas' : 'Tus proyectos'}</Text>}
-        {d?.carpetas.map((c) => <Fila key={c} icono="carpeta" titulo={c} onPress={() => ir(ruta ? `${ruta}/${c}` : c)} />)}
-        {!!d?.archivos.length && (
-          <Pressable onPress={() => setArchivos(!archivos)}><Text style={e.sec}>{archivos ? 'Ocultar archivos' : `Ver archivos (${d.archivos.length})`}</Text></Pressable>
-        )}
-        {archivos && d?.archivos.map((a) => <Text key={a} style={e.arch}>{a}</Text>)}
-      </ScrollView>
+      <FlatList
+        data={renglones} renderItem={pinta} keyExtractor={(x) => x.k} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }}
+        initialNumToRender={14} maxToRenderPerBatch={12} windowSize={7}
+        // Deslizar hacia abajo actualiza; el circulito de Android va transparente porque ya está la barrita de arriba.
+        refreshControl={<RefreshControl refreshing={false} onRefresh={pedir} colors={['transparent']} progressBackgroundColor="transparent" progressViewOffset={-200} />}
+      />
       <View style={e.pie}>
         <Btn primary label={abriendo ? 'Abriendo…' : ruta ? `Nueva conversación en ${nombre}` : 'Nueva conversación'} onPress={() => { if (!abriendo && listo) abrir(ruta); }} style={!listo || abriendo ? { opacity: 0.4 } : undefined} />
       </View>
@@ -108,5 +126,6 @@ const e = StyleSheet.create({
   fila: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: C.panel, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 14, marginBottom: 8, minHeight: 54 },
   ft: { color: C.text, fontSize: 16 },
   arch: { color: C.dim, fontFamily: 'monospace', fontSize: 13, padding: 4 },
+  relleno: { height: 14, borderRadius: 7, backgroundColor: C.panel2 },
   pie: { padding: 16, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.line },
 });

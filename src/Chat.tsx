@@ -21,7 +21,7 @@ const adjuntos = new Map<string, Adjunto[]>();
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.SHORT);
 let letra = 12;
 
-export default function Chat({ id, titulo, sesion, listo, atras }: { id: string; titulo: string; sesion?: Sesion; listo: boolean; atras: () => void }) {
+export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: string; titulo: string; sesion?: Sesion; listo: boolean; atras: () => void; carga: (si: boolean) => void }) {
   const web = useRef<WebView<{}>>(null);
   const tam = useRef<{ cols: number; rows: number } | null>(null);
   const viendo = useRef(false);
@@ -39,7 +39,13 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
   // pocos: solo los últimos mensajes; los anteriores se piden al subir.
   const ver = () => { if (vivo.current && tam.current) viendo.current = con.enviar({ t: 'ver', id, ...tam.current, pocos: true, completa: toda.current }); };
 
+  // La barrita de arriba, hasta que llega la conversación.
+  const [llego, setLlego] = useState(false);
+  useEffect(() => { carga(listo && !llego); return () => carga(false); }, [listo, llego]);
+  useEffect(() => { if (!listo) setLlego(false); }, [listo]);
+
   useEffect(() => con.oir((m) => {
+    if ((m.t === 'hist' || (m.t === 'pantalla' && con.version < 2)) && m.id === id) setLlego(true);
     if ((m.t === 'd' || m.t === 'hist' || m.t === 'pantalla' || m.t === 'tam') && m.id === id) pasar(m);
     else if (m.t === 'fin' && m.id === id) { aviso('La conversación se cerró. Queda guardada.'); atras(); }
   }), [id]);

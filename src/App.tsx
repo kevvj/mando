@@ -8,7 +8,7 @@ import Boot from './Boot';
 import Chat from './Chat';
 import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
 import Explorador from './Explorador';
-import { Btn, C, Logo } from './ui';
+import { Btn, C, Linea, Logo } from './ui';
 import { checkForUpdate } from './update';
 import Vincular from './Vincular';
 
@@ -65,6 +65,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   const [ruta, setRuta] = useState(guardado.ruta);
   const [chat, setChat] = useState(guardado.chat);
   const [abriendo, setAbriendo] = useState(false);
+  const [carga, setCarga] = useState(false);
+  const [tarda, setTarda] = useState(false);
   const estado = useSyncExternalStore(con.alCambiar, () => con.estado);
   const sesiones = useSyncExternalStore(con.alCambiar, () => con.sesiones);
   const listo = estado === 'listo';
@@ -77,6 +79,13 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     else if (m.t === 'error' && (!m.n || m.n === nuevo.current.n)) { setAbriendo(false); Alert.alert('Mando', m.msg); }
   }), []);
   useEffect(() => { if (!listo) setAbriendo(false); }, [listo]);
+  // Conectar suele ser rápido: basta la barrita. El texto sale solo si tarda.
+  useEffect(() => {
+    setTarda(false);
+    if (estado !== 'conectando') return;
+    const r = setTimeout(() => setTarda(true), 3000);
+    return () => clearTimeout(r);
+  }, [estado]);
 
   const atras = () => {
     if (chat) { setChat(null); return true; }
@@ -130,7 +139,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   if (!v) return <Vincular onListo={async (x) => { await guardarVinculo(x); setV(x); con.iniciar(x); }} />;
   return (
     <View style={{ flex: 1 }}>
-      {!listo && (
+      <Linea activa={estado === 'conectando' || abriendo || carga} />
+      {!listo && (estado !== 'conectando' || tarda) && (
         <View style={{ backgroundColor: C.panel2, paddingVertical: 9, paddingHorizontal: 16, gap: 8 }}>
           <Text style={{ color: estado === 'conectando' ? C.dim : C.aviso, textAlign: 'center' }}>
             {estado === 'conectando' ? 'Conectando con tu PC…' : estado === 'sin-pc' ? 'Tu PC está apagado, suspendido o sin internet.' : 'Este celular ya no está vinculado.'}
@@ -139,8 +149,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
         </View>
       )}
       {chat
-        ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} />
-        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} />}
+        ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} carga={setCarga} />
+        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} carga={setCarga} />}
       <Admin listo={listo} />
     </View>
   );

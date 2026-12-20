@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, BackHandler, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { Alert, Animated, BackHandler, Easing, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-export const C = { bg: '#000000', panel: '#121212', panel2: '#1E1E1E', line: '#2A2A2A', text: '#FFFFFF', dim: '#8C8C8C', ok: '#4ADE80', aviso: '#FBBF24', mal: '#F87171' };
+export const C = { bg: '#000000', panel: '#121212', panel2: '#1E1E1E', line: '#2A2A2A', text: '#FFFFFF', dim: '#8C8C8C', ok: '#4ADE80', aviso: '#FBBF24', mal: '#F87171', claude: '#D97757' };
 
 // Íconos de Fontfine (línea). Solo los trazos que se usan: el paquete completo pesaría demasiado en la app.
 const D = {
@@ -33,6 +33,29 @@ export function Btn({ label, onPress, primary, style }: { label: string; onPress
 export const Barra = ({ p, color = C.text }: { p: number; color?: string }) => (
   <View style={s.bar}><View style={[s.barFill, { width: `${Math.round(Math.min(1, p) * 100)}%`, backgroundColor: color }]} /></View>
 );
+/** Barrita fina arriba del todo mientras algo carga. Lo que tarda muy poco no la muestra, para que no parpadee. */
+export function Linea({ activa }: { activa: boolean }) {
+  const [ver, setVer] = useState(false);
+  const [ancho, setAncho] = useState(0);
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (!activa) return setVer(false);
+    const r = setTimeout(() => setVer(true), 120);
+    return () => clearTimeout(r);
+  }, [activa]);
+  useEffect(() => {
+    if (!ver || !ancho) return;
+    x.setValue(0);
+    const a = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1100, easing: Easing.inOut(Easing.ease), useNativeDriver: true, isInteraction: false }));
+    a.start();
+    return () => a.stop();
+  }, [ver, ancho]);
+  return (
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" onLayout={(ev) => setAncho(ev.nativeEvent.layout.width)} style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, overflow: 'hidden', zIndex: 10 }}>
+      {ver && <Animated.View style={{ width: ancho * 0.4, height: 3, borderRadius: 2, backgroundColor: C.claude, transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [-ancho * 0.4, ancho] }) }] }} />}
+    </View>
+  );
+}
 /** Atrás cierra lo que está encima, sin salir de la página. */
 function useAtras(cerrar: () => void) {
   const f = useRef(cerrar);
