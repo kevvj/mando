@@ -14,6 +14,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 #logo{font:12px/1.35 monospace;color:#d97757;white-space:pre;margin:14px 0 10px}
 #m>div{margin:0 0 .7em;overflow-wrap:anywhere}
 #m>.u{background:#262626;border-radius:16px;padding:.55em .9em;width:fit-content;max-width:88%;margin-left:auto;box-sizing:border-box;white-space:pre-wrap}
+#m>.u.q{background:#3a2f14;color:#e8d9b0}#m>.u.q::after{content:'Sin leer';display:block;font-size:.72em;color:#c9a94e}
 #m>.h{color:#8c8c8c;font-size:.82em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #m p,#m ul,#m .tt{margin:0 0 .5em}#m ul{padding-left:1.2em}#m .tt{font-weight:bold}#m hr{border:0;border-top:1px solid #444}
 #m code{font-family:monospace;font-size:.9em;background:#1e1e1e;border-radius:4px;padding:0 .25em}
@@ -180,16 +181,17 @@ function markdown(s) {
 }
 function contar(m) {
   if (m.reinicia) while (charla.children.length > 1) charla.lastChild.remove();
-  for (const { r, s } of m.m) {
+  for (const { r, s, q } of m.m) {
     let d = charla.lastChild;
     // Las acciones seguidas se juntan en un renglón.
     if (r === 'h' && d.className === 'h') { d.n++; d.textContent = `${d.n} acciones · ${s}`; continue; }
     d = document.createElement('div');
-    d.className = r; d.n = 1;
+    d.className = q ? 'u q' : r; d.n = 1;
     if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
     if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
     charla.appendChild(d);
   }
+  for (const s of m.leidos || []) [...charla.querySelectorAll('.q')].find((d) => d.textContent === s)?.classList.remove('q');
   while (charla.children.length > 400) charla.children[1].remove();
   if (pegado) alFinal();
   boton();

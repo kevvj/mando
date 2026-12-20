@@ -19,7 +19,7 @@ const accion = (x) => {
 };
 
 /** Un renglón del archivo -> lo que se muestra: u (usuario), a (Claude), h (acción). */
-function convertir(d, cola) {
+function convertir(d, cola, leidos) {
   if (d.isSidechain || d.isMeta || d.isCompactSummary) return [];
   if (d.type === 'assistant' && Array.isArray(d.message?.content)) {
     return d.message.content.map((x) => (x.type === 'text' && x.text.trim() ? { r: 'a', s: x.text } : x.type === 'tool_use' ? { r: 'h', s: accion(x) } : null)).filter(Boolean);
@@ -30,16 +30,18 @@ function convertir(d, cola) {
     : d.type === 'attachment' && d.attachment?.type === 'queued_command' ? texto(d.attachment.prompt)
       : d.type === 'user' ? texto(d.message?.content) : '';
   if (!s) return [];
-  if (encola) cola.push(s);
-  else if (cola.includes(s)) { cola.splice(cola.indexOf(s), 1); return []; }
-  return [{ r: 'u', s }];
+  const i = cola.findIndex((x) => x.s === s);
+  if (!encola && i >= 0) { delete cola.splice(i, 1)[0].q; leidos.push(s); return []; }
+  const x = { r: 'u', s };
+  if (encola) { x.q = 1; cola.push(x); } // q: Claude todavía no lo lee
+  return [x];
 }
 
 class Historial {
   constructor(cwd) { this.dir = carpeta(cwd); this.empezar(null); }
   empezar(sid) { this.sid = sid; this.pos = -1; this.resto = Buffer.alloc(0); this.items = []; this.cola = []; }
 
-  /** Lee lo nuevo. Devuelve null si no hay nada, o { reinicia, m }. */
+  /** Lee lo nuevo. Devuelve null si no hay nada, o { reinicia, m, leidos }. */
   async leer(sid) {
     let reinicia = false;
     if (sid !== this.sid) { this.empezar(sid); reinicia = true; }
@@ -55,13 +57,13 @@ class Historial {
       this.pos += bytesRead;
       const todo = Buffer.concat([this.resto, b.subarray(0, bytesRead)]), fin = todo.lastIndexOf(10) + 1;
       this.resto = todo.subarray(fin);
-      const m = [];
+      const m = [], leidos = [];
       for (const l of todo.toString('utf8', 0, fin).split('\n')) {
         if (!/"type":"(user|assistant|attachment|queue-operation)"/.test(l)) continue;
-        try { m.push(...convertir(JSON.parse(l), this.cola)); } catch {}
+        try { m.push(...convertir(JSON.parse(l), this.cola, leidos)); } catch {}
       }
       this.items = this.items.concat(m).slice(-MAX);
-      return m.length || reinicia ? { reinicia, m: m.slice(-MAX) } : null;
+      return m.length || leidos.length || reinicia ? { reinicia, m: m.slice(-MAX), leidos } : null;
     } finally { await h.close(); }
   }
 }

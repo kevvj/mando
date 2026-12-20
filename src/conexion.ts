@@ -12,10 +12,14 @@ const { canal, deHex } = require('../comun/cifrado') as {
 export type Vinculo = { r: string; s: string; k: string };
 export type Sesion = { id: string; sid: string; ruta: string; estado: string; titulo: string; enPc: boolean; creada: number };
 export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[] };
+/** Límites del plan de Claude: porcentaje usado y cuándo se reinicia (segundos). */
+export type Limite = { used_percentage: number; resets_at?: number };
+export type Uso = { cinco?: Limite; semana?: Limite };
 export type Mensaje =
+  | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)
   | { t: 'hola'; pc: string; raiz: string; version?: number }
-  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string }[] }
+  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string; q?: 1 }[]; leidos?: string[] }
   | { t: 'recibido'; n: number; van: number; ruta?: string }
   | { t: 'sesiones'; lista: Sesion[] }
   | { t: 'abierta'; n: number; id: string }
@@ -43,8 +47,9 @@ export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStor
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
-  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos. */
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso. */
   version = 1;
+  uso: Uso = {};
   sesiones: Sesion[] = [];
   private v: Vinculo | null = null;
   private ws: WebSocket | null = null;
@@ -114,6 +119,7 @@ class Conexion {
       try { m = JSON.parse(new TextDecoder().decode(this.k.descifrar(u))); } catch { this.abrir(); return; }
       clearTimeout(this.vigia);
       if (m.t === 'hola') { this.pc = m.pc; this.version = m.version ?? 1; this.espera = 800; this.poner('listo'); }
+      else if (m.t === 'uso') { this.uso = m; this.avisar(); }
       else if (m.t === 'sesiones') { const antes = this.sesiones; this.sesiones = m.lista; this.avisar(); if (this.v && this.version >= 2) avisarAlTerminar(this.v, antes, m.lista); }
       for (const f of [...this.oyentes]) f(m);
     };

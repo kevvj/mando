@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { con, type Carpeta, type Sesion } from './conexion';
-import { Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
+import { con, type Carpeta, type Limite, type Sesion } from './conexion';
+import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
 import { appVersion } from './update';
 
-export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok] };
+export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok], shell: ['En segundo plano', C.dim] };
 const cache = new Map<string, Carpeta>();
 
 type Props = {
@@ -40,6 +40,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={cargando && !!d} onRefresh={pedir} colors={['#000']} />}>
+        {!ruta && <Uso />}
         {!!sesiones.length && <Text style={e.sec}>Abiertas ahora</Text>}
         {sesiones.map((s) => (
           <Fila key={s.id} icono="consola" titulo={s.titulo} sub={`${ESTADO[s.estado]?.[0] ?? 'Abierta'} · ${s.ruta || 'Proyectos'}`} punto={ESTADO[s.estado]?.[1] ?? C.dim} onPress={() => verChat(s.id, s.titulo)} onMas={() => setDe(s)} />
@@ -63,6 +64,24 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
       {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
     </View>
   );
+}
+/** Lo gastado del plan de Claude. Los datos llegan cada vez que un chat responde. */
+function Uso() {
+  const u = useSyncExternalStore(con.alCambiar, () => con.uso);
+  if (!u.cinco && !u.semana) return null;
+  const una = (titulo: string, l: Limite | undefined, conDia: boolean) => {
+    if (!l) return null;
+    const fin = (l.resets_at ?? 0) * 1000, paso = !!fin && fin < Date.now(), p = paso ? 0 : l.used_percentage, d = new Date(fin);
+    const hora = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, dia = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d.getDay()];
+    return (
+      <View style={{ flex: 1, gap: 7 }}>
+        <Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>{titulo} · {Math.round(p)}%</Text>
+        <Barra p={p / 100} color={p >= 90 ? C.mal : p >= 70 ? C.aviso : C.ok} />
+        <Text style={{ color: C.dim, fontSize: 12 }}>{!fin ? ' ' : paso ? 'Ya se reinició' : `Reinicia ${conDia ? dia + ' ' : ''}${hora}`}</Text>
+      </View>
+    );
+  };
+  return <View style={{ flexDirection: 'row', gap: 18, backgroundColor: C.panel, borderRadius: 14, padding: 16 }}>{una('5 horas', u.cinco, false)}{una('Semana', u.semana, true)}</View>;
 }
 function Fila({ icono, titulo, sub, punto, onPress, onMas }: { icono: 'carpeta' | 'consola'; titulo: string; sub?: string; punto?: string; onPress: () => void; onMas?: () => void }) {
   return (

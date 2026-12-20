@@ -11,6 +11,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 const cfg = require('./config');
 const claude = require('./claude');
 const { Historial } = require('./historial');
+const uso = require('./uso');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -56,9 +57,12 @@ async function listar(rel) {
 const ARCHIVOS = path.join(cfg.DIR, 'archivos');
 const MAX_ARCHIVO = 50 * 1024 * 1024;
 fs.mkdirSync(ARCHIVOS, { recursive: true });
-// Para que Claude los lea sin pedir permiso (--add-dir pregunta si se confía en la carpeta).
+// Ajustes de los chats de Mando: leer esos archivos sin pedir permiso (--add-dir pregunta si se confía en la carpeta) y anotar el uso.
 const PERMISOS = path.join(cfg.DIR, 'permisos.json');
-fs.writeFileSync(PERMISOS, JSON.stringify({ permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`] } }));
+fs.writeFileSync(PERMISOS, JSON.stringify({
+  permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`] },
+  statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
+}));
 for (const n of fs.readdirSync(ARCHIVOS)) {
   const r = path.join(ARCHIVOS, n);
   try { if (Date.now() - fs.statSync(r).mtimeMs > 30 * 864e5) fs.unlinkSync(r); } catch {}
@@ -301,7 +305,8 @@ async function atender(cel, m) {
       // Pegado entre marcas, para que los saltos de línea no envíen el mensaje a medias.
       const limpio = m.s.replace(/\x1b/g, '').replace(/\r?\n/g, '\r');
       s.p.write(/[\r]/.test(limpio) || limpio.length > 200 ? `\x1b[200~${limpio}\x1b[201~` : limpio);
-      setTimeout(() => sesiones.has(s.id) && s.p.write('\r'), 180);
+      // Ctrl+X Ctrl+S: Claude Code interrumpe lo que hace y lo lee enseguida.
+      setTimeout(() => sesiones.has(s.id) && s.p.write(m.ya ? '\x18\x13' : '\r'), 180);
       return;
     }
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
@@ -317,8 +322,10 @@ function avisarCambio() {
     if (!celulares.size && !avisados.size) return;
     const lista = resumenSesiones(await claude.activas());
     const txt = JSON.stringify(lista);
+    const usado = JSON.stringify({ t: 'uso', ...uso.leer(uso.ARCHIVO) });
+    for (const c of celulares) if (c.ultimoUso !== usado) { c.ultimoUso = usado; c.enviar(JSON.parse(usado)); }
     for (const c of celulares) if (c.ultimaLista !== txt) { c.ultimaLista = txt; c.enviar({ t: 'sesiones', lista }); }
-    const corta = JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: s.estado })));
+    const corta = JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: s.estado === 'shell' ? 'busy' : s.estado }))); // con algo en segundo plano aún no terminó
     for (const c of avisados) if (c.ultima !== corta) { c.ultima = corta; c.enviar(corta); }
   }, 250);
 }
@@ -374,7 +381,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 2 }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 3 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));

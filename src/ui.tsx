@@ -30,8 +30,8 @@ export function Btn({ label, onPress, primary, style }: { label: string; onPress
     </Pressable>
   );
 }
-export const Barra = ({ p }: { p: number }) => (
-  <View style={s.bar}><View style={[s.barFill, { width: `${Math.round(p * 100)}%` }]} /></View>
+export const Barra = ({ p, color = C.text }: { p: number; color?: string }) => (
+  <View style={s.bar}><View style={[s.barFill, { width: `${Math.round(Math.min(1, p) * 100)}%`, backgroundColor: color }]} /></View>
 );
 /** Atrás cierra lo que está encima, sin salir de la página. */
 function useAtras(cerrar: () => void) {

@@ -6,12 +6,13 @@ let pidiendo = false;
 /** Mientras Claude trabaja, un servicio de Android sigue atento aunque se cierre la app, y avisa al terminar. */
 export async function avisarAlTerminar(v: { r: string; s: string; k: string }, antes: Lista, lista: Lista) {
   // Android solo deja arrancar el servicio con la app a la vista.
-  if (!Mando?.vigilar || pidiendo || AppState.currentState !== 'active' || !lista.some((s) => s.estado === 'busy' || s.estado === 'waiting')) return;
+  if (!Mando?.vigilar || pidiendo || AppState.currentState !== 'active' || !lista.some((s) => ['busy', 'shell', 'waiting'].includes(s.estado))) return;
   pidiendo = true;
   try {
     if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
     // Con el estado anterior, el servicio nota también un cambio que acaba de pasar.
-    Mando.vigilar(`${v.r}/cel/${v.s}`, v.k, JSON.stringify(lista.map(({ id, titulo, estado }) => ({ id, titulo, estado: antes.find((a) => a.id === id)?.estado ?? estado }))));
+    const estado = (s: Lista[0]) => { const e = antes.find((a) => a.id === s.id)?.estado ?? s.estado; return e === 'shell' ? 'busy' : e; };
+    Mando.vigilar(`${v.r}/cel/${v.s}`, v.k, JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: estado(s) }))));
   } catch {} finally { pidiendo = false; }
 }
 /** El chat que está en pantalla (o ninguno): de ese no se avisa, y su aviso se quita. */

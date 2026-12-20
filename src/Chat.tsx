@@ -63,7 +63,9 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
   const enviar = () => {
     if (adj.some((a) => !a.ruta)) return aviso('Espera a que termine de subir');
     const s = [txt.trimEnd(), ...adj.map((a) => a.ruta)].filter(Boolean).join('\n');
-    const ok = s.trim() ? con.enviar({ t: 'texto', id, s }) : con.enviar({ t: 'in', id, d: '\r' });
+    // Que Claude lo lea enseguida, sin esperar a terminar; a una pregunta abierta o a una orden (/) le va un Enter normal.
+    const ya = sesion?.estado !== 'waiting' && !s.startsWith('/');
+    const ok = s.trim() ? con.enviar({ t: 'texto', id, s, ya }) : con.enviar({ t: 'in', id, d: '\r' });
     if (ok) { setTxt(''); ponAdj([]); } else aviso('Sin conexión con el PC');
   };
   const quitar = (n: number) => ponAdj(quedan.current.filter((a) => a.n !== n));
