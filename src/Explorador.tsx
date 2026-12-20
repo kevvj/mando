@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { activarAdmin } from './Admin';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
 import Muneco from './Muneco';
 import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
@@ -63,7 +64,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         { label: 'Cerrar pestaña', peligro: true, onPress: () => confirmarCierre(() => { con.enviar({ t: 'cerrar', id: de.id }); }) },
       ]} />}
       {nombrar && <Pedir titulo="Nombre de la pestaña" valor={nombrar.titulo} onClose={() => setNombrar(null)} onOk={(s) => { con.enviar({ t: 'nombre', id: nombrar.id, s }); }} />}
-      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
+      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, ...(listo && con.version >= 5 ? [{ label: 'Aprobar cosas de administrador', onPress: activarAdmin }] : []), { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
     </View>
   );
 }

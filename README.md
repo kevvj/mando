@@ -17,6 +17,6 @@ El servidor es privado: solo entra quien tenga la invitación. Nadie ve los chat
 
 ## Permisos de administrador desde el celular (opcional)
 
-`mando admin instalar` autoriza un celular: en la app se crea una clave de 4 números y en el PC se acepta una sola vez el permiso de administrador. Desde ahí, cuando Claude necesita administrador, el comando exacto sale en el celular y se aprueba con la huella o la clave. `mando admin quitar` lo desinstala.
+En la app, menú de los tres puntos del inicio, «Aprobar cosas de administrador» (o `mando admin instalar` en el PC) autoriza un celular: en la app se crea una clave de 4 números y en el PC se acepta una sola vez el permiso de administrador. Desde ahí, cuando Claude necesita administrador, el comando exacto sale en el celular y se aprueba con la huella o la clave. `mando admin quitar` lo desinstala.
 
 La llave que aprueba solo está en el celular. El ayudante (`pc/admin/ayudante.js`) vive en Archivos de programa y solo ejecuta el comando que venga firmado, una vez.

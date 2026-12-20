@@ -52,7 +52,7 @@ export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStor
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
-  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador. */
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador; desde la 5: activarlos desde la app. */
   version = 1;
   uso: Uso = {};
   sesiones: Sesion[] = [];

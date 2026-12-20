@@ -2,6 +2,7 @@
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const PUERTO = Number(process.env.MANDO_ADMIN) || 47616;
 const instalado = () => !!process.env.MANDO_ADMIN || fs.existsSync(path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Mando Admin', 'ayudante.js'));
@@ -72,6 +73,12 @@ function pedirAlta(responder, difunde) {
   return () => mia(null);
 }
 
+/** Pedido desde el celular: abre en el PC la instalación. Instalar sigue necesitando que alguien acepte ahí la ventana de Windows. */
+function ventana() {
+  const orden = `"${process.execPath}" "${path.join(__dirname, 'pestana.js')}" admin instalar & timeout /t 8`;
+  spawn(process.env.ComSpec || 'cmd.exe', [`/d /s /c "start "Mando" cmd /d /s /c "${orden}""`], { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+}
+
 function delCelular(cel, m) {
   if (m.t === 'puedo') {
     cel.admin = true;
@@ -79,7 +86,8 @@ function delCelular(cel, m) {
     if (alta) cel.enviar({ t: 'admin-alta' });
   } else if (m.t === 'admin-alta-si') {
     if (/^[0-9a-f]{64}$/.test(m.pub)) alta?.(m.pub);
-  } else {
+  } else if (m.t === 'admin-alta-no') alta?.(null);
+  else {
     const p = pedidos.get(m.n);
     if (!p) return;
     if (m.t === 'admin-no') p.fin({ error: 'Se rechazó desde el celular. No insistas ni busques otra forma de hacerlo.' });
@@ -97,4 +105,4 @@ COMANDOS DE POWERSHELL
 FIN
 Al usuario le sale el texto exacto en el celular y solo se ejecuta si lo aprueba; la salida vuelve por ahí. Antes explica en una frase para qué es. Pide lo mínimo, legible y completo (sin descargar ni llamar a otros archivos para lo que se puede escribir ahí). Si lo rechaza, no insistas ni busques otro camino.`;
 
-module.exports = { instalado, espera, pedir, pedirAlta, delCelular, aviso, PUERTO };
+module.exports = { instalado, espera, pedir, pedirAlta, ventana, delCelular, aviso, PUERTO };

@@ -2,7 +2,7 @@ import { CryptoDigestAlgorithm, digest, getRandomBytes } from 'expo-crypto';
 import * as Local from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, ToastAndroid, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Text, ToastAndroid, View } from 'react-native';
 import nacl from 'tweetnacl';
 import { con, type PedidoAdmin } from './conexion';
 import { Btn, C } from './ui';
@@ -16,11 +16,17 @@ const leer = async (): Promise<Guardado | null> => JSON.parse((await SecureStore
 const guardar = (g: Guardado) => SecureStore.setItemAsync(LLAVE, JSON.stringify(g));
 const resumen = (sal: string, pin: string) => hex(nacl.hash(utf8(`${sal}:${pin}`)));
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.LONG);
-const SIN_PERMISO = 'Este celular no está autorizado. En el PC: mando admin instalar';
+const SIN_PERMISO = 'Este celular no está autorizado. Actívalo en el menú de los tres puntos del inicio';
 
 /** El mismo código que calcula el instalador en el PC. */
 const codigoDe = async (pub: Uint8Array) =>
   hex(new Uint8Array(await digest(CryptoDigestAlgorithm.SHA256, pub as Uint8Array<ArrayBuffer>))).slice(0, 12).toUpperCase().replace(/(.{4})(?=.)/g, '$1 ');
+
+/** Desde el menú: abre la instalación en el PC, sin escribir nada allá. */
+export const activarAdmin = () => Alert.alert('Aprobar cosas de administrador', 'Hazlo frente al PC: aquí creas una clave de 4 números y allá aceptas la ventana de Windows. Es una sola vez.', [
+  { text: 'Cancelar', style: 'cancel' },
+  { text: 'Empezar', onPress: () => { if (!con.enviar({ t: 'admin-instalar' })) aviso('Sin conexión con el PC'); } },
+]);
 
 const conHuella = async () => {
   try {
@@ -125,17 +131,19 @@ export default function Admin({ listo }: { listo: boolean }) {
     con.enviar({ t: 'admin-alta-si', pub: hex(publicKey) });
   });
 
+  const dejar = () => { if (alta !== 'codigo') con.enviar({ t: 'admin-alta-no' }); setAlta(''); };
+
   if (!p && !alta) return null;
   const renglones = p ? p.cmd.split('\n').length : 0;
   return (
-    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (alta) setAlta(''); else if (clave) setClave(false); }}>
+    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (alta) dejar(); else if (clave) setClave(false); }}>
       <View style={{ flex: 1, backgroundColor: '#000C', justifyContent: 'flex-end' }}>
         <View style={{ backgroundColor: C.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, paddingBottom: 34, gap: 16, maxHeight: '92%' }}>
           {alta === 'pregunta' ? (<>
             <Text style={tit}>¿Aprobar cosas de administrador desde este celular?</Text>
             <Text style={sub}>Cuando Claude necesite permiso de administrador en el PC, verás aquí el comando y lo apruebas con tu huella o con una clave de 4 números que vas a crear ahora.</Text>
             <Btn primary label="Crear la clave" onPress={() => setAlta('crear')} />
-            <Btn label="Ahora no" onPress={() => setAlta('')} />
+            <Btn label="Ahora no" onPress={dejar} />
           </>) : alta === 'crear' || alta === 'repetir' ? (
             <Teclado key={alta} titulo={alta === 'crear' ? 'Crea una clave de 4 números' : 'Repite la clave'} error={error} onPin={crear} />
           ) : alta === 'codigo' ? (<>

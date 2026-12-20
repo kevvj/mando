@@ -110,7 +110,7 @@ function admin() {
     ws.on('open', () => ws.send('{"t":"admin-alta"}'));
     ws.on('message', (d) => {
       const { pub } = JSON.parse(d);
-      if (!pub) salir('El celular no respondió.', 1);
+      if (!pub) salir('Cancelado: no se creó la clave en el celular.', 1);
       console.log('Ahora acepta el permiso de administrador en este PC y compara el código.');
       if (!elevar(`-Celular ${pub} -Usuario "${process.env.USERDOMAIN}\\${process.env.USERNAME}" -Node "${process.execPath}"`)) salir('No se instaló: falta aceptar el permiso de administrador.', 1);
       const h = require('net').connect(require('./admin').PUERTO, '127.0.0.1', () => h.write('{"t":"saluda"}\n'));

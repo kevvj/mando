@@ -116,6 +116,12 @@ function mando(entrada, cwd = T) {
     cel.enviar({ t: 'admin-alta-si', pub: hex(otra.publicKey) });
     assert.strictEqual(await pub, hex(otra.publicKey));
     console.log('✓ el PC recibe la llave pública al autorizar un celular');
+    await cel.espera((x) => x.t === 'admin-alta-fin', 'fin');
+    cel.enviar({ t: 'admin-instalar' });
+    await cel.espera((x) => x.t === 'admin-alta', 'la ventana abierta desde el celular');
+    cel.enviar({ t: 'admin-alta-no' });
+    await cel.espera((x) => x.t === 'admin-alta-fin', 'que se cancele');
+    console.log('✓ desde el celular se abre la instalación en el PC, y se puede cancelar');
   } catch (e) { falla = 1; console.error('✗', e.stack, registro.slice(-800)); }
   ay.close();
   for (const h of hijos) h.kill();

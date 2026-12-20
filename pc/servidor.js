@@ -326,7 +326,8 @@ async function atender(cel, m) {
       setTimeout(() => sesiones.has(s.id) && s.p.write(m.ya ? '\x18\x13' : '\r'), 180);
       return;
     }
-    case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': return admin.delCelular(cel, m);
+    case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
+    case 'admin-instalar': return admin.ventana();
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
     case 'nombre': return nombrar(s, m.s);
     case 'cerrar': return s.p.kill();
@@ -402,7 +403,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 4 }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 5 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));

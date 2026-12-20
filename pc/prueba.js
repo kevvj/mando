@@ -131,8 +131,10 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   cel.enviar({ t: 'texto', id, s: 'Ejecuta con Bash en segundo plano (run_in_background): sleep 8. Sin esperar, responde: VALE.' });
   const est = (x) => (x.t === 'sesiones' ? x.lista : x.lista || []).find((s) => s.id === id)?.estado;
   await cel.espera((x) => x.t === 'sesiones' && est(x) === 'shell', 'estado en segundo plano', 60000);
+  await av.espera((x) => est(x) === 'busy', 'aviso de que trabaja'); // va por otra conexión: puede llegar un poco después
   const desde = av.m.findIndex((x) => est(x) === 'busy');
-  assert(desde >= 0 && est(av.m.at(-1)) === 'busy', 'en segundo plano no cuenta como terminado');
+  const pasos = () => `avisos: ${av.m.map(est).join(' ')} | celular: ${cel.m.filter((x) => x.t === 'sesiones').map(est).join(' ')}`;
+  assert(av.m.slice(desde).every((x) => est(x) === 'busy'), 'en segundo plano no cuenta como terminado. ' + pasos());
   await av.espera((x) => av.m.indexOf(x) > desde && est(x) === 'idle', 'fin de verdad', 60000);
   console.log('✓ con algo en segundo plano no avisa que terminó');
   cel.enviar({ t: 'texto', id, s: 'Sin herramientas: escribe un cuento de 1500 palabras sobre un faro.' });
