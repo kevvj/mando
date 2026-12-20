@@ -3,12 +3,13 @@ import { AppState, PermissionsAndroid, Platform, StyleSheet, Text, View } from '
 import { Mando } from '../modules/mando-native/src';
 import * as SplashScreen from 'expo-splash-screen';
 import { Barra, Btn, C, Logo } from './ui';
-import { applyBundle, askInstallPermission, canInstall, checkForUpdate, downloadApk, installApk, installError, prepareBundleForApk } from './update';
+import { applyBundle, askInstallPermission, askReopenPermission, canInstall, needsInstallPermission, needsReopenPermission, skipInstallPermission, skipReopenPermission, checkForUpdate, downloadApk, installApk, installError, prepareBundleForApk } from './update';
 
 type State =
   | { step: 'checking' }
   | { step: 'downloading'; label: string; p: number }
-  | { step: 'permission'; uri: string; version: string }
+  | { step: 'permission' }
+  | { step: 'reopen' }
   | { step: 'installing'; version: string }
   | { step: 'error'; msg: string };
 
@@ -16,13 +17,19 @@ type State =
 export default function Boot({ onReady }: { onReady: () => void }) {
   const [st, setSt] = useState<State>({ step: 'checking' });
   const started = useRef(false);
+  const pidiendo = useRef(false); // pidiendo permisos al abrir
   const pendingApk = useRef<{ uri: string; version: string } | null>(null);
 
   const install = async (uri: string, version: string) => {
     if (!canInstall()) {
       // Solo la primera vez: Android pide "permitir de esta fuente".
       pendingApk.current = { uri, version };
-      return setSt({ step: 'permission', uri, version });
+      return setSt({ step: 'permission' });
+    }
+    if (needsReopenPermission()) {
+      pendingApk.current = { uri, version };
+      pidiendo.current = true;
+      return setSt({ step: 'reopen' });
     }
     pendingApk.current = null;
     // Para avisar con una notificación si Android no deja reabrir la app sola (se pide una vez).
@@ -43,11 +50,22 @@ export default function Boot({ onReady }: { onReady: () => void }) {
     }, 1000);
   };
 
+  // Pide una vez lo que falte, de a uno; después sigue instalando lo que esperaba, o entra.
+  const entrar = () => {
+    pidiendo.current = true;
+    if (needsInstallPermission()) return setSt({ step: 'permission' });
+    if (needsReopenPermission()) return setSt({ step: 'reopen' });
+    pidiendo.current = false;
+    const p = pendingApk.current;
+    if (p) install(p.uri, p.version);
+    else onReady();
+  };
+
   const run = async () => {
     setSt({ step: 'checking' });
     try {
       const plan = await checkForUpdate();
-      if (plan.kind === 'none') return onReady();
+      if (plan.kind === 'none') return entrar();
       const v = plan.m.version ?? '';
       const label = `Actualizando a v${v}…`;
       setSt({ step: 'downloading', label, p: 0 });
@@ -77,7 +95,9 @@ export default function Boot({ onReady }: { onReady: () => void }) {
     // Al volver del ajuste de permiso, seguir solo.
     const sub = AppState.addEventListener('change', (s) => {
       const p = pendingApk.current;
-      if (s === 'active' && p && canInstall()) install(p.uri, p.version);
+      if (s !== 'active') return;
+      if (pidiendo.current) entrar();
+      else if (p && canInstall()) install(p.uri, p.version);
     });
     return () => sub.remove();
   }, []);
@@ -97,7 +117,15 @@ export default function Boot({ onReady }: { onReady: () => void }) {
           <>
             <Text style={b.msg}>Para actualizarse sola, Mando necesita permiso para instalar. Solo se pide esta vez.</Text>
             <Btn primary label="Dar permiso" onPress={askInstallPermission} />
-            <Btn label="Ahora no" onPress={onReady} />
+            <Btn label="Ahora no" onPress={() => { if (!pidiendo.current) return onReady(); skipInstallPermission(); entrar(); }} />
+          </>
+        )}
+        {st.step === 'reopen' && (
+          <>
+            <Text style={b.msg}>Para que Mando se abra sola después de actualizarse, activa «Mostrar sobre otras apps». Solo se pide esta vez.</Text>
+            <Text style={[b.msg, { fontSize: 12 }]}>Si sale una lista, toca «Mando», enciende el interruptor y vuelve.</Text>
+            <Btn primary label="Dar permiso" onPress={askReopenPermission} />
+            <Btn label="Ahora no" onPress={() => { skipReopenPermission(); entrar(); }} />
           </>
         )}
         {st.step === 'installing' && (

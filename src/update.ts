@@ -104,5 +104,17 @@ export async function downloadApk(m: Manifest, onProgress: (p: number) => void):
 /** Instala encima sin pedir confirmar (Android 12+). Android cierra la app y la vuelve a abrir. */
 export const canInstall = () => Mando?.canInstall() ?? false;
 export const askInstallPermission = () => Mando?.openInstallPermission();
+/** El permiso de instalar se pide al abrir, para que la primera actualización no se detenga (salvo "Ahora no"). */
+const noInstalar = () => new File(Paths.document, 'sin-instalar');
+export const needsInstallPermission = () => {
+  try { return !__DEV__ && !!Mando && !canInstall() && !noInstalar().exists; } catch { return false; }
+};
+export const skipInstallPermission = () => { try { noInstalar().writeSync('1'); } catch {} };
+/** Falta "Mostrar sobre otras apps" (sin eso Android no deja que Mando se reabra sola) y no ha dicho "Ahora no". */
+export const needsReopenPermission = () => {
+  try { return Mando?.needsReopen?.() ?? false; } catch { return false; }
+};
+export const askReopenPermission = () => Mando?.openReopenPermission?.();
+export const skipReopenPermission = () => Mando?.skipReopen?.();
 export const installApk = (uri: string) => Mando!.installApk(uri);
 export const installError = () => Mando?.installError() ?? null;

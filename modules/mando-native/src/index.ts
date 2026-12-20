@@ -4,6 +4,9 @@ type Native = {
   apkVersion(): number;
   installBundle(path: string, bundleVersion: number, forApk?: number | null): Promise<void>;
   canInstall(): boolean;
+  needsReopen?(): boolean;
+  skipReopen?(): void;
+  openReopenPermission?(): void;
   clearUpdateNotice(): void;
   openInstallPermission(): void;
   installApk(path: string): Promise<void>;

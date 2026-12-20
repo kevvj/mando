@@ -19,6 +19,9 @@ class MandoModule : Module() {
       val f = File(Uri.parse(path).path!!)
       if (forApk != null) Ota.install(ctx, f, bundleVersion, forApk.toLong()) else Ota.install(ctx, f, bundleVersion)
     }
+    Function("needsReopen") { SelfUpdate.needsReopen(ctx) }
+    Function("skipReopen") { SelfUpdate.skipReopen(ctx) }
+    Function("openReopenPermission") { SelfUpdate.openReopenPermission(ctx) }
     Function("canInstall") { SelfUpdate.canInstall(ctx) }
     Function("clearUpdateNotice") { SelfUpdate.clearNotice(ctx) }
     Function("openInstallPermission") { SelfUpdate.openPermission(ctx) }
