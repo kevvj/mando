@@ -1,0 +1,21 @@
+node_modules/
+.expo/
+dist/
+out/
+prev.json
+.kotlin/
+*.jks
+*.p12
+*.pem
+*.key
+.env*
+/android
+/ios
+modules/*/android/build/
+modules/*/android/.cxx/
+.keystore/
+*.log
+# Solo locales
+CLAUDE.md
+graphify-out/
+.claude/

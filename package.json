@@ -1,0 +1,35 @@
+{
+  "name": "mando",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "dependencies": {
+    "expo": "~58.1.4",
+    "expo-application": "~58.1.2",
+    "expo-build-properties": "~58.0.12",
+    "expo-camera": "~58.0.15",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-file-system": "~58.0.18",
+    "expo-local-authentication": "~58.0.3",
+    "expo-secure-store": "~58.0.4",
+    "expo-splash-screen": "~58.0.15",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-svg": "15.16.0",
+    "react-native-webview": "14.0.1",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@types/react": "~19.3.0",
+    "@xterm/xterm": "^6.0.0",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "prueba": "node pc/prueba.js"
+  },
+  "private": true
+}

@@ -1,0 +1,126 @@
+import { getRandomBytes } from 'expo-crypto';
+import * as SecureStore from 'expo-secure-store';
+import { AppState } from 'react-native';
+
+type Canal = { cifrar(u: Uint8Array): Uint8Array; descifrar(u: Uint8Array): Uint8Array };
+const { canal, deHex } = require('../comun/cifrado') as {
+  deHex(s: string): Uint8Array;
+  canal(clave: Uint8Array, salCel: Uint8Array, salPc: Uint8Array, soyPc: boolean): Canal;
+};
+
+export type Vinculo = { r: string; s: string; k: string };
+export type Sesion = { id: string; sid: string; ruta: string; estado: string; titulo: string; enPc: boolean; creada: number };
+export type Conversacion = { sid: string; titulo: string; fecha: number; abierta?: string; otraConsola?: boolean };
+export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[]; conversaciones: Conversacion[] };
+export type Mensaje =
+  | ({ t: 'dir' } & Carpeta)
+  | { t: 'hola'; pc: string; raiz: string }
+  | { t: 'sesiones'; lista: Sesion[] }
+  | { t: 'abierta'; n: number; id: string }
+  | { t: 'pantalla'; id: string; cols: number; rows: number; data: string }
+  | { t: 'tam'; id: string; cols: number; rows: number }
+  | { t: 'd'; id: string; d: string }
+  | { t: 'fin'; id: string }
+  | { t: 'error'; n?: number; msg: string };
+/** sin-pc: el PC está apagado o sin internet · rechazado: hay que volver a vincular */
+export type Estado = 'conectando' | 'sin-pc' | 'listo' | 'rechazado';
+
+const LLAVE = 'vinculo';
+
+export function leerQR(txt: string): Vinculo | null {
+  const m = /^mando:\/\/v\?r=([^&]+)&s=([0-9a-f]{40})&k=([0-9a-f]{64})$/.exec(txt.trim());
+  if (!m) return null;
+  const r = decodeURIComponent(m[1]);
+  return /^wss:\/\/[\w.-]+(:\d+)?$/.test(r) ? { r, s: m[2], k: m[3] } : null;
+}
+export const cargarVinculo = async (): Promise<Vinculo | null> => {
+  try { return JSON.parse((await SecureStore.getItemAsync(LLAVE)) ?? 'null'); } catch { return null; }
+};
+export const guardarVinculo = (v: Vinculo | null) => (v ? SecureStore.setItemAsync(LLAVE, JSON.stringify(v)) : SecureStore.deleteItemAsync(LLAVE));
+
+class Conexion {
+  estado: Estado = 'conectando';
+  pc = '';
+  sesiones: Sesion[] = [];
+  private v: Vinculo | null = null;
+  private ws: WebSocket | null = null;
+  private k: Canal | null = null;
+  private espera = 800;
+  private reloj?: ReturnType<typeof setTimeout>;
+  private vigia?: ReturnType<typeof setTimeout>;
+  private oyentes = new Set<(m: Mensaje) => void>();
+  private cambios = new Set<() => void>();
+
+  constructor() {
+    AppState.addEventListener('change', (s) => {
+      if (s !== 'active' || !this.v) return;
+      // Al volver a la app la conexión pudo morir sin avisar.
+      if (this.estado === 'listo') this.comprobar();
+      else if (this.estado !== 'rechazado') { this.espera = 800; this.abrir(); }
+    });
+  }
+  iniciar(v: Vinculo | null) { this.v = v; this.sesiones = []; this.espera = 800; if (v) this.abrir(); else this.soltar(); }
+  oir(f: (m: Mensaje) => void) { this.oyentes.add(f); return () => { this.oyentes.delete(f); }; }
+  alCambiar = (f: () => void) => { this.cambios.add(f); return () => { this.cambios.delete(f); }; };
+  enviar(o: object) {
+    if (!this.k || this.ws?.readyState !== 1) return false;
+    this.ws.send(this.k.cifrar(new TextEncoder().encode(JSON.stringify(o))) as any);
+    return true;
+  }
+
+  private poner(e: Estado) { this.estado = e; this.avisar(); }
+  private avisar() { for (const f of [...this.cambios]) f(); }
+  private vigilar(ms: number) { clearTimeout(this.vigia); this.vigia = setTimeout(() => this.abrir(), ms); }
+  private comprobar() { this.enviar({ t: 'sesiones' }); this.vigilar(4000); }
+  private soltar() {
+    clearTimeout(this.reloj); clearTimeout(this.vigia);
+    const w = this.ws;
+    this.ws = null; this.k = null;
+    if (w) { w.onclose = w.onmessage = w.onerror = w.onopen = null; try { w.close(); } catch {} }
+  }
+  private abrir() {
+    this.soltar();
+    const v = this.v;
+    if (!v) return;
+    this.poner('conectando');
+    const ws = new WebSocket(`${v.r}/cel/${v.s}`);
+    ws.binaryType = 'arraybuffer';
+    this.ws = ws;
+    let sal: Uint8Array | null = null;
+    this.vigilar(12000);
+    ws.onmessage = (e) => {
+      if (typeof e.data === 'string') {
+        clearTimeout(this.vigia);
+        this.k = null;
+        if (e.data !== 'pc') return this.poner('sin-pc');
+        sal = getRandomBytes(16);
+        ws.send(sal as any);
+        this.poner('conectando');
+        this.vigilar(12000);
+        return;
+      }
+      const u = new Uint8Array(e.data as ArrayBuffer);
+      if (!this.k) {
+        if (!sal || u.length !== 16) return;
+        this.k = canal(deHex(v.k), sal, u, false);
+        this.enviar({ t: 'sesiones' });
+        return;
+      }
+      let m: Mensaje;
+      try { m = JSON.parse(new TextDecoder().decode(this.k.descifrar(u))); } catch { this.abrir(); return; }
+      clearTimeout(this.vigia);
+      if (m.t === 'hola') { this.pc = m.pc; this.espera = 800; this.poner('listo'); }
+      else if (m.t === 'sesiones') { this.sesiones = m.lista; this.avisar(); }
+      for (const f of [...this.oyentes]) f(m);
+    };
+    ws.onclose = (e) => {
+      clearTimeout(this.vigia);
+      this.ws = null; this.k = null;
+      if (e.code === 4001) return this.poner('rechazado');
+      this.poner('conectando');
+      this.reloj = setTimeout(() => this.abrir(), this.espera);
+      this.espera = Math.min(this.espera * 2, 15000);
+    };
+  }
+}
+export const con = new Conexion();

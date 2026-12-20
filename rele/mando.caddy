@@ -1,0 +1,5 @@
+# Va en ~/pdfstudio/deploy/caddy-extra/ del VPS: HTTPS para el relé de Mando.
+mando.157-137-234-182.sslip.io {
+	header -Server
+	reverse_proxy 172.30.0.90:8300
+}

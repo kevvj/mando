@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>/*XTERM_CSS*/
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+#t{position:absolute;left:4px;right:4px;top:2px;bottom:0;overflow:hidden}
+#b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
+.xterm .scrollbar,.xterm .xterm-scrollable-element>.scrollbar{display:none!important}
+</style></head><body><div id="t"></div><button id="b">↓</button>
+<script>/*XTERM_JS*/</script>
+<script>
+const manda = (o) => window.ReactNativeWebView.postMessage(JSON.stringify(o));
+const caja = document.getElementById('t'), bajar = document.getElementById('b');
+let base = 12, mias = { cols: 0, rows: 0 };
+const term = new Terminal({
+  fontSize: base, fontFamily: 'monospace', scrollback: 3000, disableStdin: true, cursorBlink: false, allowProposedApi: true,
+  theme: { background: '#000000', foreground: '#e6e6e6' },
+});
+term.open(caja);
+if (term.textarea) { term.textarea.readOnly = true; term.textarea.disabled = true; }
+
+// Ancho y alto de una letra, medidos con la misma fuente.
+function letra(px) {
+  const s = document.createElement('span');
+  s.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;font:' + px + 'px monospace';
+  s.textContent = 'W'.repeat(50);
+  document.body.appendChild(s);
+  const r = s.getBoundingClientRect();
+  s.remove();
+  return { w: r.width / 50, h: r.height };
+}
+const alto = () => { const e = caja.querySelector('.xterm-screen'); return (e && e.getBoundingClientRect().height / term.rows) || letra(term.options.fontSize).h; };
+
+function medir() {
+  const l = letra(base);
+  if (!caja.clientWidth || !caja.clientHeight || !l.w) return;
+  const cols = Math.max(20, Math.floor(caja.clientWidth / l.w - 0.2)), rows = Math.max(8, Math.floor(caja.clientHeight / Math.ceil(l.h + 0.5)));
+  if (cols === mias.cols && rows === mias.rows) return;
+  mias = { cols, rows };
+  manda({ t: 'tam', cols, rows });
+}
+// Si en ese momento manda el tamaño del PC, se achica la letra para que quepa el ancho.
+function ajustar(cols, rows) {
+  term.options.fontSize = cols > mias.cols && mias.cols ? Math.max(4, Math.floor((base * mias.cols / cols) * 10) / 10) : base;
+  if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows);
+}
+let rz;
+new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(medir, 180); }).observe(caja);
+
+const abajo = () => term.buffer.active.viewportY >= term.buffer.active.baseY;
+const boton = () => { bajar.style.display = abajo() ? 'none' : 'block'; };
+term.onScroll(boton);
+bajar.onclick = () => { term.scrollToBottom(); boton(); };
+
+window.recibe = (m) => {
+  if (m.t === 'd') term.write(m.d);
+  else if (m.t === 'pantalla') { term.reset(); ajustar(m.cols, m.rows); term.write(m.data, () => { term.scrollToBottom(); boton(); }); }
+  else if (m.t === 'tam') ajustar(m.cols, m.rows);
+  else if (m.t === 'letra') { base = m.px; mias = { cols: 0, rows: 0 }; medir(); ajustar(term.cols, term.rows); }
+  else if (m.t === 'copiar') {
+    const b = term.buffer.active, l = [], fin = m.todo ? b.length : b.viewportY + term.rows;
+    for (let i = m.todo ? 0 : b.viewportY; i < fin; i++) {
+      const f = b.getLine(i); if (!f) continue;
+      const s = f.translateToString(true);
+      if (f.isWrapped && l.length) l[l.length - 1] += s; else l.push(s);
+    }
+    manda({ t: 'copiado', s: l.join('\n').trim() });
+  }
+};
+
+// Desplazarse con el dedo, con inercia.
+let y = 0, resto = 0, vel = 0, cuando = 0, anima;
+function mover(dy) {
+  resto += dy;
+  const h = alto(), n = Math.trunc(resto / h);
+  if (!n) return;
+  resto -= n * h;
+  const veces = Math.min(6, Math.abs(n));
+  if (term.modes.mouseTrackingMode !== 'none') manda({ t: 'in', d: (n > 0 ? '\x1b[<64;5;5M' : '\x1b[<65;5;5M').repeat(veces) });
+  else if (term.buffer.active.type === 'alternate') manda({ t: 'in', d: (n > 0 ? '\x1b[A' : '\x1b[B').repeat(veces) });
+  else { term.scrollLines(-n); boton(); }
+}
+caja.addEventListener('touchstart', (e) => { cancelAnimationFrame(anima); y = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
+caja.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  const n = e.touches[0].clientY, dt = Math.max(1, e.timeStamp - cuando);
+  vel = 0.7 * ((n - y) / dt) + 0.3 * vel;
+  mover(n - y); y = n; cuando = e.timeStamp;
+}, { passive: false });
+caja.addEventListener('touchend', (e) => {
+  if (e.timeStamp - cuando > 60 || term.modes.mouseTrackingMode !== 'none' || term.buffer.active.type === 'alternate') return;
+  let antes = performance.now();
+  const paso = (a) => {
+    const dt = Math.max(0, Math.min(40, a - antes)); antes = a;
+    mover(vel * dt); vel *= Math.pow(0.996, dt);
+    if (Math.abs(vel) > 0.03) anima = requestAnimationFrame(paso);
+  };
+  anima = requestAnimationFrame(paso);
+});
+manda({ t: 'lista' });
+medir();
+</script></body></html>

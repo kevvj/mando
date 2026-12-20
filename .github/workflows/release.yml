@@ -1,0 +1,173 @@
+name: Publicar actualización
+
+# Cada push a main publica una release nueva:
+#  - Si solo cambió JS  -> bundle nuevo (la app lo baja al abrir, ~1 min de CI).
+#  - Si cambió lo nativo -> APK nuevo (la app lo descarga e instala al abrir).
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '.gitignore', 'rele/**', 'pc/**']
+  workflow_dispatch:
+    inputs:
+      force_apk:
+        description: 'Compilar APK aunque no haya cambios nativos'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD: ${{ github.run_number }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Comparar con la última release
+        id: plan
+        run: |
+          RUNTIME=$(node scripts/fingerprint.js)
+          curl -fsSL "https://github.com/$REPO/releases/latest/download/update.json" -o prev.json || echo '{}' > prev.json
+          PREV_RUNTIME=$(node -p "require('./prev.json').runtime || ''")
+          PREV_APK=$(node -p "require('./prev.json').apkVersion || 0")
+          PREV_APK_URL=$(node -p "require('./prev.json').apkUrl || ''")
+          if [ "${{ inputs.force_apk }}" = "true" ] || [ "$RUNTIME" != "$PREV_RUNTIME" ] || [ -z "$PREV_APK_URL" ]; then
+            NEED_APK=true; APK_VERSION=$BUILD
+          else
+            NEED_APK=false; APK_VERSION=$PREV_APK
+          fi
+          # Mensajes de todos los commits de este push ([minor]/[major] deciden la versión).
+          # Commits desde la última release publicada (aunque se junten varios pushes en una compilación).
+          PREV_VERSION=$(node -p "require('./prev.json').version || ''")
+          if [ -n "$PREV_VERSION" ] && git rev-parse -q --verify "refs/tags/v$PREV_VERSION" >/dev/null; then
+            MSGS=$(git log --format=%B "v$PREV_VERSION..HEAD")
+          else
+            MSGS=$(git log --format=%B "${{ github.event.before }}..HEAD" 2>/dev/null || git log -1 --format=%B)
+          fi
+          VERSION=$(node scripts/next-version.js "$PREV_VERSION" "$MSGS")
+          echo "RUNTIME=$RUNTIME" >> $GITHUB_ENV
+          echo "APK_VERSION=$APK_VERSION" >> $GITHUB_ENV
+          echo "PREV_APK_URL=$PREV_APK_URL" >> $GITHUB_ENV
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "APP_VERSION=$VERSION" >> $GITHUB_ENV
+          echo "need_apk=$NEED_APK" >> $GITHUB_OUTPUT
+          echo "Versión $VERSION · Runtime $RUNTIME (antes: $PREV_RUNTIME) -> APK nuevo: $NEED_APK"
+
+      - name: Versión del bundle
+        run: |
+          echo "{ \"bundleVersion\": $BUILD, \"version\": \"$VERSION\" }" > src/build-info.json
+
+      # ---------- APK (solo si cambió algo nativo) ----------
+      - uses: actions/setup-java@v5
+        if: steps.plan.outputs.need_apk == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # ---- Cachés: así cada APK no compila todo desde cero ----
+      - uses: gradle/actions/setup-gradle@v5
+        if: steps.plan.outputs.need_apk == 'true'
+        with:
+          cache-cleanup: on-success
+
+      - name: Caché de NDK y CMake
+        if: steps.plan.outputs.need_apk == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/lib/android/sdk/ndk
+            /usr/local/lib/android/sdk/cmake
+          key: android-ndk-cmake-${{ hashFiles('package-lock.json') }}
+          restore-keys: android-ndk-cmake-
+
+      - name: Caché de C++ (ccache)
+        if: steps.plan.outputs.need_apk == 'true'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ccache-android
+          max-size: 2G
+
+      - name: Compilar APK
+        if: steps.plan.outputs.need_apk == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          # CMake usa ccache para el código C++ de React Native.
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 'true'
+          CCACHE_SLOPPINESS: file_macro,time_macros,include_file_mtime,include_file_ctime
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then echo "::error::Falta el secret KEYSTORE_BASE64"; exit 1; fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
+          npx expo prebuild --platform android --clean --no-install
+          cd android
+          ./gradlew assembleRelease --no-daemon --build-cache -PreactNativeArchitectures=arm64-v8a
+          mkdir -p ../out
+          cp app/build/outputs/apk/release/app-release.apk ../out/mando.apk
+
+      - name: Reutilizar APK anterior
+        if: steps.plan.outputs.need_apk != 'true'
+        run: |
+          mkdir -p out
+          curl -fsSL "$PREV_APK_URL" -o out/mando.apk
+
+      # ---------- Bundle JS (siempre) ----------
+      - name: Bundle JS
+        run: |
+          npx expo export:embed --platform android --dev false --minify true --bytecode \
+            --entry-file index.ts --bundle-output out/index.android.bundle --assets-dest out/assets
+          if [ -n "$(find out/assets -type f 2>/dev/null)" ]; then
+            echo "::warning::El JS usa imágenes/fuentes; solo se actualizan con APK nuevo."
+          fi
+
+      - name: Manifiesto
+        run: |
+          BASE="https://github.com/$REPO/releases/download/v$VERSION"
+          APK_URL="$BASE/mando.apk"  # el APK siempre va adjunto a esta release
+          node -e "
+            const fs = require('fs');
+            fs.writeFileSync('out/update.json', JSON.stringify({
+              version: process.env.VERSION,
+              runtime: process.env.RUNTIME,
+              apkVersion: Number(process.env.APK_VERSION),
+              apkUrl: '$APK_URL',
+              bundleVersion: Number(process.env.BUILD),
+              bundleUrl: '$BASE/index.android.bundle',
+              notes: process.argv[1],
+              date: new Date().toISOString(),
+            }, null, 2));
+          " "$(git log -1 --pretty=%s)"
+          cat out/update.json
+
+      - name: Publicar release
+        run: |
+          gh release create "v$VERSION" out/mando.apk out/index.android.bundle out/update.json --target "$GITHUB_SHA" \
+            --title "Mando v$VERSION" --notes "$(git log -1 --pretty=%B)" --latest
+
+      - name: Borrar las releases anteriores (queda solo la última)
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r tag; do
+            [ "$tag" = "v$VERSION" ] || gh release delete "$tag" --yes --cleanup-tag || true
+          done

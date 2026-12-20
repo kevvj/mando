@@ -1,0 +1,64 @@
+// Lo que corre dentro de una pestaña de la consola: muestra una sesión de Mando.
+//   mando [opciones de claude]   conversación en esta carpeta, compartida con el celular
+//   mando qr [--nueva]           vincular el celular (--nueva desvincula los anteriores)
+//   mando estado
+const { WebSocket } = require('ws');
+const cfg = require('./config');
+
+const conf = cfg.leer();
+const [orden, ...resto] = process.argv.slice(2);
+const out = process.stdout, inp = process.stdin;
+
+const conectar = () => new WebSocket(`ws://127.0.0.1:${conf.puerto}`, { headers: { 'x-mando': conf.local } });
+const salir = (msg, c = 0) => {
+  if (inp.isTTY) inp.setRawMode(false);
+  // Devuelve la consola a la normalidad: ratón, pegado, foco, cursor, pantalla alterna.
+  if (out.isTTY) out.write('\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h\x1b[0m');
+  if (msg) console.log(msg);
+  process.exit(c);
+};
+
+async function qr() {
+  if (resto.includes('--nueva')) { conf.clave = cfg.azar(32); cfg.guardar(conf); }
+  const url = `mando://v?r=${encodeURIComponent(conf.rele)}&s=${conf.sala}&k=${conf.clave}`;
+  console.log(await require('qrcode').toString(url, { type: 'terminal', small: true, errorCorrectionLevel: 'L' }));
+  console.log('Escanéalo desde la app Mando. No lo compartas: da control de este PC.');
+  const ws = conectar();
+  ws.on('open', () => ws.send('{"t":"recargar"}'));
+  ws.on('message', () => process.exit());
+  ws.on('error', () => salir('Aviso: Mando no está corriendo en este PC.', 1));
+}
+
+function estado() {
+  const ws = conectar();
+  ws.on('open', () => ws.send('{"t":"estado"}'));
+  ws.on('message', (d) => { const m = JSON.parse(d); console.log(`Relé: ${m.rele ? 'conectado' : 'sin conexión'} · celulares: ${m.celulares} · consolas: ${m.sesiones}`); process.exit(); });
+  ws.on('error', () => salir('Mando no está corriendo.', 1));
+}
+
+function ver(primero) {
+  const ws = conectar();
+  const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
+  const enviar = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
+  ws.on('open', () => {
+    if (inp.isTTY) inp.setRawMode(true);
+    inp.setEncoding('utf8');
+    inp.on('data', (d) => enviar({ t: 'in', d }));
+    out.on('resize', () => enviar({ t: 'tam', ...tam() }));
+    enviar({ ...primero, ...tam() });
+  });
+  ws.on('message', (d) => {
+    const m = JSON.parse(d);
+    if (m.t === 'd') out.write(m.d);
+    else if (m.t === 'pantalla') out.write('\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J' + m.data);
+    else if (m.t === 'fin') salir();
+    else if (m.t === 'error') salir(m.msg, 1);
+  });
+  ws.on('error', () => salir('Mando no está corriendo en este PC. Ábrelo con pc\\Mando.vbs', 1));
+  ws.on('close', () => salir('Mando se cerró. La conversación sigue guardada: claude --resume', 1));
+}
+
+if (orden === 'qr') qr();
+else if (orden === 'estado') estado();
+else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
+else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });

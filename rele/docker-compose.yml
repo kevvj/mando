@@ -1,0 +1,20 @@
+# Relé de Mando en el VPS (~/mando). SALAS va en ~/mando/.env, nunca a git.
+services:
+  rele:
+    build: .
+    restart: unless-stopped
+    environment:
+      SALAS: ${SALAS}
+      PORT: "8300"
+    mem_limit: 256m
+    cpu_shares: 256
+    read_only: true
+    logging:
+      options: { max-size: "2m", max-file: "2" }
+    networks:
+      edge:
+        ipv4_address: 172.30.0.90
+networks:
+  edge:
+    name: pdfstudio_edge
+    external: true

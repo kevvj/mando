@@ -1,0 +1,1 @@
+{ "name": "mando-rele", "private": true, "version": "1.0.0", "main": "servidor.js", "dependencies": { "ws": "^8.18.0" } }
