@@ -21,10 +21,11 @@ const [orden, ...resto] = process.argv.slice(2);
 const out = process.stdout, inp = process.stdin;
 
 const conectar = () => new WebSocket(`ws://127.0.0.1:${conf.puerto}`, { headers: { 'x-mando': conf.local } });
+// Devuelve la consola a la normalidad: ratón, pegado, foco, cursor, pantalla alterna.
+const NORMAL = '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h\x1b[0m';
 const salir = (msg, c = 0) => {
   if (inp.isTTY) inp.setRawMode(false);
-  // Devuelve la consola a la normalidad: ratón, pegado, foco, cursor, pantalla alterna.
-  if (out.isTTY) out.write('\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?25h\x1b[0m');
+  if (out.isTTY) out.write(NORMAL);
   if (msg) console.log(msg);
   process.exit(c);
 };
@@ -130,25 +131,34 @@ function admin() {
 }
 
 function ver(primero) {
-  const ws = conectar();
+  let ws, id = primero.id, espera = 0, hasta = 0; // espera: Mando se está reiniciando y esta pestaña vuelve sola a su chat
   const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
   const enviar = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
-  ws.on('open', () => {
-    if (inp.isTTY) inp.setRawMode(true);
-    inp.setEncoding('utf8');
-    inp.on('data', (d) => enviar({ t: 'in', d }));
-    out.on('resize', () => enviar({ t: 'tam', ...tam() }));
-    enviar({ ...primero, ...tam() });
-  });
-  ws.on('message', (d) => {
-    const m = JSON.parse(d);
-    if (m.t === 'd') out.write(m.d);
-    else if (m.t === 'pantalla') out.write('\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J' + m.data);
-    else if (m.t === 'fin') salir();
-    else if (m.t === 'error') salir(m.msg, 1);
-  });
-  ws.on('error', () => salir('Mando no está corriendo en este PC. Ábrelo con pc\\Mando.vbs', 1));
-  ws.on('close', () => salir('Mando se cerró. La conversación sigue guardada: claude --resume', 1));
+  const unir = () => {
+    ws = conectar();
+    ws.on('open', () => { enviar({ ...(espera ? { t: 'ver', id } : primero), ...tam() }); espera = 0; });
+    ws.on('message', (d) => {
+      const m = JSON.parse(d);
+      if (m.t === 'reinicio' && id) {
+        espera = 1; hasta = Date.now() + 3 * 60e3;
+        out.write(NORMAL + '\r\n\x1b[2mMando se está actualizando. Este chat vuelve en unos segundos…\x1b[0m');
+      } else if (espera) return; // lo último del que se está cerrando
+      else if (m.t === 'd') out.write(m.d);
+      else if (m.t === 'pantalla') { id = m.id; out.write('\x1b[?1049l\x1b[0m\x1b[H\x1b[2J\x1b[3J' + m.data); }
+      else if (m.t === 'fin') salir();
+      else if (m.t === 'error') salir(m.msg, 1);
+    });
+    ws.on('error', () => { if (!espera) salir('Mando no está corriendo en este PC. Ábrelo con pc\\Mando.vbs', 1); });
+    ws.on('close', () => {
+      if (espera && Date.now() < hasta) return setTimeout(unir, 500);
+      salir('Mando se cerró. La conversación sigue guardada: claude --resume', 1);
+    });
+  };
+  if (inp.isTTY) inp.setRawMode(true);
+  inp.setEncoding('utf8');
+  inp.on('data', (d) => { if (!espera) enviar({ t: 'in', d }); else if (d === '\x03' || d === '\x1b[99;5u') salir(); });
+  out.on('resize', () => enviar({ t: 'tam', ...tam() }));
+  unir();
 }
 
 if (orden === 'qr') qr();

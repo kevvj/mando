@@ -111,8 +111,7 @@ function resumenSesiones(act) {
   });
 }
 
-function crear({ cwd, args, titulo, sid, cols = 110, rows = 32 }) {
-  const id = crypto.randomBytes(6).toString('hex');
+function crear({ cwd, args, titulo, sid, cols = 110, rows = 32, id = crypto.randomBytes(6).toString('hex') }) {
   if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...(admin.instalado() && !args.includes('--append-system-prompt') ? ['--append-system-prompt', admin.aviso()] : []), ...args];
   const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: { ...entorno(), MANDO_ID: id } });
   const term = new Terminal({ cols, rows, scrollback: 3000, allowProposedApi: true });
@@ -233,6 +232,7 @@ setInterval(() => {
 
 function pestana(s) {
   const esc = (x) => x.replace(/;/g, '\\;');
+  log('pestaña nueva', s.id);
   if (process.env.MANDO_SIN_WT) return;
   const h = spawn('wt.exe', ['-w', '0', 'nt', '-d', esc(s.cwd), esc(process.execPath), esc(path.join(__dirname, 'pestana.js')), 'ver', s.id], { detached: true, stdio: 'ignore', env: entorno() });
   h.on('error', (e) => log('no se pudo abrir la pestaña:', e.message));
@@ -269,8 +269,11 @@ async function reiniciar(aMano) {
     const lista = resumenSesiones(await claude.activas().catch(() => new Map()));
     // Si es por una actualización, tampoco mientras alguien está escribiendo.
     if (lista.every((s) => s.estado === 'idle') && (pedido || Date.now() - tecla > 2 * 60e3)) {
-      fs.writeFileSync(REABRIR, JSON.stringify(lista.map(({ id, sid }) => ({ sid, cwd: sesiones.get(id).cwd, nombre: sesiones.get(id).nombre }))));
+      fs.writeFileSync(REABRIR, JSON.stringify(lista.map(({ id, sid, enPc }) => ({ id, sid, pc: enPc, cwd: sesiones.get(id).cwd, nombre: sesiones.get(id).nombre }))));
       log('reinicio con', lista.length, 'chats');
+      // Las pestañas se quedan esperando y vuelven a su mismo chat; si no, quedarían muertas y se abriría otra cada vez.
+      for (const ws of local.clients) if (ws.readyState === 1) ws.send('{"t":"reinicio"}');
+      await new Promise((r) => setTimeout(r, 300));
       for (const s of sesiones.values()) s.p.kill();
       process.exit(1);
     }
@@ -285,12 +288,14 @@ function reabrir() {
     if (Date.now() - fs.statSync(REABRIR).mtimeMs < 10 * 60e3) lista = JSON.parse(fs.readFileSync(REABRIR, 'utf8'));
     fs.unlinkSync(REABRIR);
   } catch {}
-  for (const { sid, cwd, nombre } of lista || []) {
+  for (const { id, sid, pc, cwd, nombre } of lista || []) {
     try {
-      if (!fs.existsSync(path.join(claude.carpeta(cwd), sid + '.jsonl'))) continue; // nunca se usó
-      const s = crear({ cwd, sid, titulo: nombre, args: ['--resume', sid] });
+      const usada = sid && fs.existsSync(path.join(claude.carpeta(cwd), sid + '.jsonl'));
+      if (!usada && !pc) continue;
+      const s = crear({ id, cwd, sid, titulo: nombre, args: usada ? ['--resume', sid] : sid ? ['--session-id', sid] : [] });
       s.nombre = nombre;
-      pestana(s);
+      if (!id) pestana(s); // lo anotó una versión anterior: sus pestañas no esperan
+      else if (pc) setTimeout(() => { if (sesiones.has(id) && ![...s.vistas].some((v) => v.pc)) pestana(s); }, 8000);
     } catch (e) { log('no se pudo reabrir', sid, e.message); }
   }
 }
