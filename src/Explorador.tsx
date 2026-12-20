@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
+import Muneco from './Muneco';
 import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
 import { appVersion } from './update';
 
@@ -37,6 +38,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
           <Text style={e.titulo} numberOfLines={1}>{nombre}</Text>
           {ruta.includes('/') && <Text style={e.sub} numberOfLines={1}>{ruta}</Text>}
         </View>
+        {!ruta && <Muneco alto={36} estado={listo ? ['waiting', 'busy', 'shell'].find((x) => sesiones.some((s) => s.estado === x)) ?? 'idle' : ''} />}
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }} refreshControl={<RefreshControl refreshing={cargando && !!d} onRefresh={pedir} colors={['#000']} />}>

@@ -14,3 +14,9 @@ El servidor es privado: solo entra quien tenga la invitación. Nadie ve los chat
 - El invitado le da doble clic: instala lo que falte, pregunta la carpeta de sus proyectos en una ventana y muestra el QR para la app.
 - La carpeta se cambia con `mando carpeta`. En cualquier otra carpeta, `mando` abre un chat que también sale en el celular.
 - El programa del PC se actualiza solo con lo que se publica en `main`: comprueba que la versión nueva arranca, espera a que ningún chat trabaje, se reinicia y reabre los chats. Si falla, vuelve a la anterior.
+
+## Permisos de administrador desde el celular (opcional)
+
+`mando admin instalar` autoriza un celular: en la app se crea una clave de 4 números y en el PC se acepta una sola vez el permiso de administrador. Desde ahí, cuando Claude necesita administrador, el comando exacto sale en el celular y se aprueba con la huella o la clave. `mando admin quitar` lo desinstala.
+
+La llave que aprueba solo está en el celular. El ayudante (`pc/admin/ayudante.js`) vive en Archivos de programa y solo ejecuta el comando que venga firmado, una vez.

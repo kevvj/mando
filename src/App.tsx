@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Alert, AppState, BackHandler, KeyboardAvoidingView, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Admin from './Admin';
 import Boot from './Boot';
 import Chat from './Chat';
 import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
@@ -140,6 +141,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
       {chat
         ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} />
         : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} />}
+      <Admin listo={listo} />
     </View>
   );
 }

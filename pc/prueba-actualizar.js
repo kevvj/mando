@@ -20,7 +20,7 @@ let vivo = true, hijo, arranques = 0, registro = '';
 const conf = { raiz: T, rele: 'ws://127.0.0.1:9', puerto: 20000 + crypto.randomInt(20000), sala: 'a'.repeat(40), clave: 'b'.repeat(64), local: 'c'.repeat(64) };
 const pide = (t) => new Promise((ok) => {
   const ws = new WebSocket(`ws://127.0.0.1:${conf.puerto}`, { headers: { 'x-mando': conf.local } });
-  ws.on('open', () => ws.send(JSON.stringify({ t }))); ws.on('message', (d) => { ok(JSON.parse(d)); ws.close(); }); ws.on('error', () => ok(null));
+  ws.on('open', () => ws.send(JSON.stringify({ t }))); ws.on('message', (d) => { ok(JSON.parse(d)); ws.close(); }); ws.on('error', () => ok(null)); ws.on('close', () => ok(null)); // puede cerrarse antes de contestar
 });
 const env = { ...process.env, MANDO_DIR: datos, MANDO_SIN_WT: '1' };
 (async () => {

@@ -6,6 +6,8 @@
 //   mando carpeta [RUTA]         elegir la carpeta que muestra el celular (sin ruta, se abre una ventana)
 //   mando unirse INVITACION      usar el servidor de quien te invitó
 //   mando invitar [--nueva]      solo el dueño del servidor: crea el instalador para los amigos (--nueva anula la anterior)
+//   mando admin instalar|quitar  aprobar cosas de administrador desde el celular
+//   mando admin                  pide permiso para lo que llegue por la entrada (lo usa Claude)
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -94,6 +96,39 @@ function invitar() {
   } catch (e) { salir(e.message, 1); }
 }
 
+function admin() {
+  const elevar = (args) => spawnSync('powershell.exe', ['-NoProfile', '-Command', "$ErrorActionPreference = 'Stop'; try { Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList $env:MANDO_ARGS } catch { exit 1 }"], {
+    stdio: 'inherit', env: { ...process.env, PSModulePath: '', MANDO_ARGS: `-NoProfile -ExecutionPolicy Bypass -File "${path.join(__dirname, 'admin', 'instalar-admin.ps1')}" ${args}` },
+  }).status === 0;
+  const que = resto.join(' ').trim();
+  if (que === 'quitar') return elevar('-Quitar') ? undefined : salir('No se quitó: falta aceptar el permiso de administrador.', 1);
+  const ws = conectar();
+  ws.on('error', () => salir('Mando no está corriendo.', 1));
+  ws.on('close', () => salir('Mando se cerró.', 1));
+  if (que === 'instalar') {
+    console.log('Abre Mando en tu celular (actualizado) y sigue los pasos ahí.');
+    ws.on('open', () => ws.send('{"t":"admin-alta"}'));
+    ws.on('message', (d) => {
+      const { pub } = JSON.parse(d);
+      if (!pub) salir('El celular no respondió.', 1);
+      console.log('Ahora acepta el permiso de administrador en este PC y compara el código.');
+      if (!elevar(`-Celular ${pub} -Usuario "${process.env.USERDOMAIN}\\${process.env.USERNAME}" -Node "${process.execPath}"`)) salir('No se instaló: falta aceptar el permiso de administrador.', 1);
+      const h = require('net').connect(require('./admin').PUERTO, '127.0.0.1', () => h.write('{"t":"saluda"}\n'));
+      h.on('data', (x) => (JSON.parse(x).celular === pub ? salir('Listo. Los chats que abras desde ahora pueden pedirte permiso en el celular.') : salir('No se cambió: sigue autorizado el celular anterior.', 1)));
+      h.on('error', () => salir('No se instaló.', 1));
+    });
+    return;
+  }
+  const cmd = que || (inp.isTTY ? '' : fs.readFileSync(0, 'utf8'));
+  if (!cmd.trim()) salir('Uso: mando admin instalar | quitar, o el comando por la entrada.', 1);
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'admin', cmd, cwd: process.cwd(), id: process.env.MANDO_ID })));
+  ws.on('message', (d) => {
+    const m = JSON.parse(d);
+    if (m.t === 'error' || m.error) salir(m.msg || m.error, 1);
+    out.write(m.salida || '', () => process.exit(m.codigo));
+  });
+}
+
 function ver(primero) {
   const ws = conectar();
   const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
@@ -122,5 +157,6 @@ else if (orden === 'reiniciar') reiniciar();
 else if (orden === 'carpeta') carpeta();
 else if (orden === 'unirse') unirse();
 else if (orden === 'invitar') invitar();
+else if (orden === 'admin') admin();
 else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
 else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });

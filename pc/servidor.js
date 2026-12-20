@@ -14,6 +14,7 @@ const { Historial, VIEJO } = require('./historial');
 const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
+const admin = require('./admin');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -104,7 +105,7 @@ function resumenSesiones(act) {
   return [...sesiones.values()].map((s) => {
     const a = act.get(s.p.pid);
     return {
-      id: s.id, sid: a?.sid || s.sid, ruta: relativa(s.cwd), estado: a?.estado || 'idle',
+      id: s.id, sid: a?.sid || s.sid, ruta: relativa(s.cwd), estado: admin.espera(s.id) ? 'waiting' : a?.estado || 'idle',
       titulo: s.nombre || a?.nombre || s.titulo || 'Conversación nueva', enPc: [...s.vistas].some((v) => v.pc), creada: s.creada,
     };
   });
@@ -112,8 +113,8 @@ function resumenSesiones(act) {
 
 function crear({ cwd, args, titulo, sid, cols = 110, rows = 32 }) {
   const id = crypto.randomBytes(6).toString('hex');
-  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...args];
-  const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: entorno() });
+  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...(admin.instalado() && !args.includes('--append-system-prompt') ? ['--append-system-prompt', admin.aviso()] : []), ...args];
+  const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: { ...entorno(), MANDO_ID: id } });
   const term = new Terminal({ cols, rows, scrollback: 3000, allowProposedApi: true });
   const ser = new SerializeAddon();
   term.loadAddon(ser);
@@ -325,11 +326,15 @@ async function atender(cel, m) {
       setTimeout(() => sesiones.has(s.id) && s.p.write(m.ya ? '\x18\x13' : '\r'), 180);
       return;
     }
+    case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': return admin.delCelular(cel, m);
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
     case 'nombre': return nombrar(s, m.s);
     case 'cerrar': return s.p.kill();
   }
 }
+
+/** Solo a los celulares con una app que sabe de permisos de administrador. */
+const difundir = (o) => { for (const c of celulares) if (c.admin) c.enviar(o); };
 
 let cambio;
 function avisarCambio() {
@@ -397,7 +402,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 3 }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 4 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));
@@ -420,7 +425,7 @@ local.on('error', (e) => { log(e.message); process.exit(e.code === 'EADDRINUSE' 
 local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); setTimeout(version.confirmar, 60e3); actualizar.vigilar(log, reiniciar); });
 local.on('connection', (ws) => {
   const v = { pc: true, enviar: (o) => ws.readyState === 1 && ws.send(JSON.stringify(o)) };
-  let s;
+  let s, cancelar;
   ws.on('error', () => {});
   ws.on('message', (d) => {
     try {
@@ -432,6 +437,10 @@ local.on('connection', (ws) => {
         mirar(s, v);
       } else if (m.t === 'in' && s) { if (!/^(\x1b\[[IO]|\x1b\[\?[\d;]*c|\x1b\[\d+;\d+R)+$/.test(m.d)) { tecla = Date.now(); usar(s, v); } s.p.write(m.d); }
       else if (m.t === 'tam' && s) { v.cols = m.cols; v.rows = m.rows; if (!s.duena?.pc || s.duena === v) usar(s, v); }
+      else if (m.t === 'admin') {
+        const ses = sesiones.get(m.id);
+        cancelar = admin.pedir({ cmd: m.cmd, cwd: String(m.cwd), id: ses?.id, titulo: ses?.nombre || ses?.titulo || path.basename(String(m.cwd)) }, (r) => v.enviar({ t: 'admin', ...r }), difundir, avisarCambio);
+      } else if (m.t === 'admin-alta') cancelar = admin.pedirAlta((pub) => v.enviar({ t: 'admin-alta', pub }), difundir);
       else if (m.t === 'recargar') {
         conf = cfg.leer();
         relé?.terminate();
@@ -442,7 +451,7 @@ local.on('connection', (ws) => {
       } else if (m.t === 'estado') v.enviar({ t: 'estado', rele: relé?.readyState === 1, celulares: celulares.size, sesiones: sesiones.size, version: actualizar.CORRE, pendiente: reiniciando });
     } catch (e) { v.enviar({ t: 'error', msg: e.message }); }
   });
-  ws.on('close', () => s && soltar(s, v));
+  ws.on('close', () => { cancelar?.(); if (s) soltar(s, v); });
 });
 
 process.on('uncaughtException', (e) => log('error:', e.stack));

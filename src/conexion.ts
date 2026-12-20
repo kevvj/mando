@@ -15,6 +15,8 @@ export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[] };
 /** Límites del plan de Claude: porcentaje usado y cuándo se reinicia (segundos). */
 export type Limite = { used_percentage: number; resets_at?: number };
 export type Uso = { cinco?: Limite; semana?: Limite };
+/** Un comando de administrador que espera aprobación. */
+export type PedidoAdmin = { n: number; cmd: string; cwd: string; titulo: string; nonce: string; vence: number };
 export type Mensaje =
   | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)
@@ -27,6 +29,9 @@ export type Mensaje =
   | { t: 'tam'; id: string; cols: number; rows: number }
   | { t: 'd'; id: string; d: string }
   | { t: 'fin'; id: string }
+  | ({ t: 'admin' } & PedidoAdmin)
+  | { t: 'admin-fin'; n: number }
+  | { t: 'admin-alta' } | { t: 'admin-alta-fin' }
   | { t: 'error'; n?: number; msg: string };
 /** sin-pc: el PC está apagado o sin internet · rechazado: hay que volver a vincular */
 export type Estado = 'conectando' | 'sin-pc' | 'listo' | 'rechazado';
@@ -47,7 +52,7 @@ export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStor
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
-  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso. */
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador. */
   version = 1;
   uso: Uso = {};
   sesiones: Sesion[] = [];

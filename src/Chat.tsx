@@ -7,6 +7,7 @@ import { viendoChat } from './avisos';
 import { con, type Sesion } from './conexion';
 import html from './consola/html';
 import { ESTADO } from './Explorador';
+import Muneco from './Muneco';
 import { C, confirmarCierre, Icono, Menu, Pedir } from './ui';
 
 // [texto, lo que se manda a la consola, descripción]
@@ -103,6 +104,7 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
             {est && <Text style={{ color: est[1] }}>{est[0]} · </Text>}{sesion?.ruta || 'Proyectos'}{sesion && !sesion.enPc ? ' · sin pestaña en el PC' : ''}
           </Text>
         </View>
+        <Muneco estado={listo ? sesion?.estado || 'idle' : ''} />
         <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>
       </View>
       <WebView<{}>
