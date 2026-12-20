@@ -11,10 +11,11 @@ const { deHex, canal } = require('../comun/cifrado');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mando-'));
 const raiz = path.resolve(__dirname, '..', '..');
-const c = { raiz, rele: 'ws://127.0.0.1:47701', puerto: 47702, sala: crypto.randomBytes(20).toString('hex'), clave: crypto.randomBytes(32).toString('hex'), local: crypto.randomBytes(32).toString('hex') };
+const invitacion = crypto.randomBytes(16).toString('hex');
+const c = { raiz, rele: `ws://127.0.0.1:47701/i/${invitacion}`, puerto: 47702, sala: crypto.randomBytes(20).toString('hex'), clave: crypto.randomBytes(32).toString('hex'), local: crypto.randomBytes(32).toString('hex') };
 fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(c));
 const hijos = [
-  spawn(process.execPath, [path.join(__dirname, '../rele/servidor.js')], { env: { ...process.env, PORT: 47701, HOST: '127.0.0.1', SALAS: c.sala }, stdio: 'inherit' }),
+  spawn(process.execPath, [path.join(__dirname, '../rele/servidor.js')], { env: { ...process.env, PORT: 47701, HOST: '127.0.0.1', SALAS: '', INVITACION: invitacion }, stdio: 'inherit' }),
 ];
 const arrancarPc = () => hijos.push(spawn(process.execPath, [path.join(__dirname, 'servidor.js')], { env: { ...process.env, MANDO_DIR: dir, MANDO_SIN_WT: '1' }, stdio: 'inherit' }));
 

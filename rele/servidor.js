@@ -4,7 +4,9 @@ const { WebSocketServer } = require('ws');
 
 const PUERTO = Number(process.env.PORT || 8300);
 const SALAS = new Set((process.env.SALAS || '').split(',').map((s) => s.trim()).filter(Boolean));
+const INVITACION = process.env.INVITACION || ''; // quien la tenga entra con su PC: /i/INVITACION/pc/SALA
 const MAX_CELULARES = 4;
+const MAX_PCS = 40;
 const pcs = new Map(); // sala -> ws del PC
 const cels = new Map(); // sala -> Map(id -> ws)
 let sig = 1;
@@ -13,9 +15,10 @@ const srv = http.createServer((q, r) => { r.writeHead(q.url === '/salud' ? 200 :
 const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
 
 srv.on('upgrade', (req, sock, head) => {
-  const m = /^\/(pc|cel)\/([0-9a-f]{40})$/.exec(req.url || '');
-  if (!m || !SALAS.has(m[2])) return sock.destroy();
-  wss.handleUpgrade(req, sock, head, (ws) => (m[1] === 'pc' ? conPc(ws, m[2]) : conCel(ws, m[2])));
+  const m = /^(?:\/i\/([0-9a-f]{32}))?\/(pc|cel)\/([0-9a-f]{40})$/.exec(req.url || '');
+  if (!m || !(SALAS.has(m[3]) || (INVITACION && m[1] === INVITACION))) return sock.destroy();
+  if (m[2] === 'pc' && pcs.size >= MAX_PCS && !pcs.has(m[3]) && !SALAS.has(m[3])) return sock.destroy();
+  wss.handleUpgrade(req, sock, head, (ws) => (m[2] === 'pc' ? conPc(ws, m[3]) : conCel(ws, m[3])));
 });
 
 const vivo = (ws) => {

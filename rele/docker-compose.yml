@@ -1,10 +1,11 @@
-# Relé de Mando en el VPS (~/mando). SALAS va en ~/mando/.env, nunca a git.
+# Relé de Mando en el VPS (~/mando). SALAS e INVITACION van en ~/mando/.env, nunca a git.
 services:
   rele:
     build: .
     restart: unless-stopped
     environment:
       SALAS: ${SALAS}
+      INVITACION: ${INVITACION:-}
       PORT: "8300"
     mem_limit: 256m
     cpu_shares: 256

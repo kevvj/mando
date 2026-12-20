@@ -57,6 +57,7 @@ function Candado({ children }: { children: ReactNode }) {
 // Fuera del componente: al desbloquear se vuelve a donde se estaba.
 let guardado: { ruta: string; chat: { id: string; titulo: string } | null } = { ruta: '', chat: null };
 let pedido = 0;
+let intentada = { v: '', t: 0 }; // si una actualización falla, no se insiste en cada toque
 
 function Principal({ actualizar }: { actualizar: () => void }) {
   const [v, setV] = useState<Vinculo | null | undefined>(undefined);
@@ -94,15 +95,25 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     });
     return () => s.remove();
   }, []);
-  // Al volver a la app fuera de un chat, si hay versión nueva se actualiza.
+  // Fuera de un chat (al volver a la app, salir de un chat o cambiar de carpeta), si hay versión nueva se descarga y recarga.
+  const buscando = useRef(false), ocupado = useRef(false), montado = useRef(false);
+  ocupado.current = abriendo;
+  const buscar = useRef(async () => {
+    if (guardado.chat || buscando.current) return;
+    buscando.current = true;
+    const p = await checkForUpdate().catch(() => null);
+    buscando.current = false;
+    if (!p || p.kind === 'none' || guardado.chat || ocupado.current || AppState.currentState !== 'active') return;
+    const v = `${p.m.apkVersion}.${p.m.bundleVersion}`;
+    if (intentada.v === v && Date.now() - intentada.t < 10 * 60_000) return;
+    intentada = { v, t: Date.now() };
+    actualizar();
+  });
   useEffect(() => {
-    const s = AppState.addEventListener('change', async (x) => {
-      if (x !== 'active' || guardado.chat) return;
-      const p = await checkForUpdate().catch(() => null);
-      if (p && p.kind !== 'none' && !guardado.chat) actualizar();
-    });
+    const s = AppState.addEventListener('change', (x) => { if (x === 'active') buscar.current(); });
     return () => s.remove();
   }, []);
+  useEffect(() => { if (montado.current) buscar.current(); montado.current = true; }, [chat, ruta]);
 
   const abrir = (r: string) => {
     nuevo.current = { n: ++pedido, titulo: 'Conversación nueva' };

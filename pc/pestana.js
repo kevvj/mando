@@ -3,6 +3,12 @@
 //   mando qr [--nueva]           vincular el celular (--nueva desvincula los anteriores)
 //   mando estado
 //   mando reiniciar              tras cambiar algo de pc/: espera a que nada trabaje y reabre los chats
+//   mando carpeta [RUTA]         elegir la carpeta que muestra el celular (sin ruta, se abre una ventana)
+//   mando unirse INVITACION      usar el servidor de quien te invitó
+//   mando invitar [--nueva]      solo el dueño del servidor: crea el instalador para los amigos (--nueva anula la anterior)
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
 const { WebSocket } = require('ws');
 const cfg = require('./config');
 
@@ -44,6 +50,48 @@ function reiniciar() {
   ws.on('error', () => salir('Mando no está corriendo.', 1));
 }
 
+function carpeta() {
+  let r = resto.join(' ');
+  if (!r) {
+    const ventana = `Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form -Property @{TopMost = $true}
+$d = New-Object Windows.Forms.FolderBrowserDialog -Property @{Description = 'Elige la carpeta de tus proyectos'; SelectedPath = $env:MANDO_CARPETA}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+if ($d.ShowDialog($f) -eq 'OK') { [Console]::Write($d.SelectedPath) }`;
+    // Sin windowsHide: también escondería la ventana de elegir.
+    r = spawnSync('powershell.exe', ['-NoProfile', '-STA', '-Command', ventana], { encoding: 'utf8', env: { ...process.env, PSModulePath: '', MANDO_CARPETA: conf.raiz } }).stdout;
+    if (!r) return console.log(`Sin cambios: ${conf.raiz}`);
+  }
+  r = path.resolve(r);
+  if (!fs.existsSync(r) || !fs.statSync(r).isDirectory()) salir(`No existe la carpeta ${r}`, 1);
+  conf.raiz = r;
+  cfg.guardar(conf);
+  console.log(`Carpeta: ${r}\nSi Mando ya está abierto, aplica el cambio con: mando reiniciar`);
+}
+
+function unirse() {
+  const i = (resto[0] || '').trim();
+  if (!/^wss?:\/\/[^/\s]+\/i\/[0-9a-f]{32}$/.test(i)) salir('Esa invitación no es válida. Pídesela otra vez a quien administra el servidor.', 1);
+  conf.rele = i;
+  cfg.guardar(conf);
+  console.log('Invitación guardada.');
+  const ws = conectar();
+  ws.on('open', () => ws.send('{"t":"recargar"}'));
+  ws.on('message', () => process.exit());
+  ws.on('error', () => process.exit()); // aún no está abierto: la usará al arrancar
+}
+
+function invitar() {
+  try {
+    const { invitar: pedir, archivo } = require('./invitar');
+    const txt = archivo(pedir(resto.includes('--nueva')));
+    const escritorio = spawnSync('powershell.exe', ['-NoProfile', '-Command', "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('Desktop')"], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+    const f = path.join(escritorio, 'Instalar Mando.cmd');
+    fs.writeFileSync(f, txt);
+    console.log(`Mándales este archivo a tus amigos (sirve para todos, no lo publiques):\n${f}`);
+  } catch (e) { salir(e.message, 1); }
+}
+
 function ver(primero) {
   const ws = conectar();
   const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
@@ -69,5 +117,8 @@ function ver(primero) {
 if (orden === 'qr') qr();
 else if (orden === 'estado') estado();
 else if (orden === 'reiniciar') reiniciar();
+else if (orden === 'carpeta') carpeta();
+else if (orden === 'unirse') unirse();
+else if (orden === 'invitar') invitar();
 else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
 else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });

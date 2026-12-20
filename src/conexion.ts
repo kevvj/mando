@@ -37,7 +37,7 @@ export function leerQR(txt: string): Vinculo | null {
   const m = /^mando:\/\/v\?r=([^&]+)&s=([0-9a-f]{40})&k=([0-9a-f]{64})$/.exec(txt.trim());
   if (!m) return null;
   const r = decodeURIComponent(m[1]);
-  return /^wss:\/\/[\w.-]+(:\d+)?$/.test(r) ? { r, s: m[2], k: m[3] } : null;
+  return /^wss:\/\/[\w.-]+(:\d+)?(\/i\/[0-9a-f]{32})?$/.test(r) ? { r, s: m[2], k: m[3] } : null;
 }
 export const cargarVinculo = async (): Promise<Vinculo | null> => {
   try { return JSON.parse((await SecureStore.getItemAsync(LLAVE)) ?? 'null'); } catch { return null; }
