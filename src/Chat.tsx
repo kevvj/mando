@@ -34,7 +34,9 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
   const [completa, setCompleta] = useState(false);
   const [menu, setMenu] = useState(false);
   const pasar = (m: object) => web.current?.injectJavaScript(`window.recibe(${JSON.stringify(m)});true;`);
-  const ver = () => { if (vivo.current && tam.current) viendo.current = con.enviar({ t: 'ver', id, ...tam.current }); };
+  const toda = useRef(completa);
+  // pocos: solo los últimos mensajes; los anteriores se piden al subir.
+  const ver = () => { if (vivo.current && tam.current) viendo.current = con.enviar({ t: 'ver', id, ...tam.current, pocos: true, completa: toda.current }); };
 
   useEffect(() => con.oir((m) => {
     if ((m.t === 'd' || m.t === 'hist' || m.t === 'pantalla' || m.t === 'tam') && m.id === id) pasar(m);
@@ -57,7 +59,8 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
     else if (m.t === 'tam') {
       tam.current = { cols: m.cols, rows: m.rows };
       if (viendo.current) con.enviar({ t: 'tam', id, ...tam.current }); else ver();
-    } else if (m.t === 'in') con.enviar({ t: 'in', id, d: m.d });
+    } else if (m.t === 'antes') con.enviar({ t: 'antes', id, hasta: m.hasta, todo: m.todo });
+    else if (m.t === 'in') con.enviar({ t: 'in', id, d: m.d });
     else if (m.t === 'copiado') { await Clipboard.setStringAsync(m.s); aviso('Copiado'); }
   };
   const enviar = () => {
@@ -87,7 +90,7 @@ export default function Chat({ id, titulo, sesion, listo, atras }: { id: string;
     } catch (x) { aviso((x as Error).message); }
   };
   const zoom = (d: number) => { letra = Math.min(20, Math.max(8, letra + d)); pasar({ t: 'letra', px: letra }); };
-  const modo = (c: boolean) => { setCompleta(c); pasar({ t: 'modo', completa: c }); };
+  const modo = (c: boolean) => { setCompleta(c); toda.current = c; pasar({ t: 'modo', completa: c }); if (c) ver(); };
   const est = ESTADO[sesion?.estado ?? ''];
 
   return (

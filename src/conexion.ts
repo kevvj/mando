@@ -19,7 +19,7 @@ export type Mensaje =
   | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)
   | { t: 'hola'; pc: string; raiz: string; version?: number }
-  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string; q?: 1 }[]; leidos?: string[] }
+  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string; q?: 1 }[]; leidos?: string[]; desde?: number; mas?: boolean; antes?: boolean; hasta?: number }
   | { t: 'recibido'; n: number; van: number; ruta?: string }
   | { t: 'sesiones'; lista: Sesion[] }
   | { t: 'abierta'; n: number; id: string }

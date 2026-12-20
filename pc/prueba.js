@@ -151,6 +151,20 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   await cel.espera((x) => x.t === 'hist' && x.m.some((y) => y.q && /papaya/.test(y.s)), 'mensaje sin leer', 20000);
   await cel.espera((x) => x.t === 'hist' && x.leidos?.some((y) => /papaya/.test(y)), 'mensaje leído', 60000);
   console.log('✓ se sabe cuándo Claude leyó el mensaje');
+  // Como la app nueva: poca pantalla, pocos mensajes y los anteriores al pedirlos.
+  const abre = async (o) => {
+    cel.m.length = 0;
+    const t = Date.now();
+    cel.enviar({ t: 'ver', id, cols: 46, rows: 40, ...o });
+    const p = await cel.espera((x) => x.t === 'pantalla', 'pantalla'), h = await cel.espera((x) => x.t === 'hist' && x.reinicia, 'conversación');
+    return { p: p.data.length, h, ms: Date.now() - t };
+  };
+  const vieja = await abre({}), nueva = await abre({ pocos: true });
+  assert(nueva.p <= vieja.p && nueva.h.m.length <= 30 && nueva.h.desde + nueva.h.m.length === vieja.h.desde + vieja.h.m.length);
+  cel.enviar({ t: 'antes', id, hasta: nueva.h.desde + 2 });
+  const an = await cel.espera((x) => x.t === 'hist' && x.antes, 'mensajes anteriores');
+  assert.deepStrictEqual(an.m.at(-1), nueva.h.m[1]);
+  console.log(`✓ abre con poco: pantalla ${vieja.p} -> ${nueva.p} letras, ${nueva.ms} ms, y carga los anteriores`);
   cel.enviar({ t: 'nombre', id, s: 'Mi\x07pestaña' });
   await av.espera((x) => x.lista?.some((s) => s.titulo === 'Mi pestaña'), 'nombre nuevo');
   await pc.espera((x) => x.t === 'd' && x.d === '\x1b]0;Mi pestaña\x07', 'nombre en la pestaña');

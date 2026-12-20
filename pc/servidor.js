@@ -10,7 +10,7 @@ const { Terminal } = require('@xterm/headless');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 const cfg = require('./config');
 const claude = require('./claude');
-const { Historial } = require('./historial');
+const { Historial, VIEJO } = require('./historial');
 const uso = require('./uso');
 const { deHex, canal } = require('../comun/cifrado');
 
@@ -156,9 +156,11 @@ function pantalla(s, vistas) {
   for (const v of vistas) { v.lista = false; v.pend = ''; v.turno = turno; }
   s.term.write('', () => {
     if (!sesiones.has(s.id)) return;
-    const data = s.ser.serialize({ scrollback: 1500 });
+    const hecho = {};
     for (const v of vistas) {
       if (v.turno !== turno || !s.vistas.has(v)) continue; // ya se pidió otra más nueva
+      const atras = v.poco ? 0 : 1500; // el chat del celular solo usa lo que está a la vista
+      const data = (hecho[atras] ??= s.ser.serialize({ scrollback: atras }));
       v.enviar({ t: 'pantalla', id: s.id, cols: s.cols, rows: s.rows, data: data + v.pend });
       v.lista = true;
     }
@@ -187,6 +189,7 @@ function mirar(s, v) {
   usar(s, v);
   pantalla(s, [v]);
   avisarCambio();
+  contar(s).catch((e) => log('historial:', e.message));
 }
 
 const rotulo = (s) => `\x1b]0;${s.nombre}\x07`;
@@ -206,7 +209,7 @@ async function contar(s) {
     s.hist ??= new Historial(s.cwd);
     const n = await s.hist.leer((await claude.activas()).get(s.p.pid)?.sid || s.sid);
     for (const v of cels) {
-      if (!v.conHist) { v.conHist = true; v.enviar({ t: 'hist', id: s.id, reinicia: true, m: s.hist.items }); } else if (n) v.enviar({ t: 'hist', id: s.id, ...n });
+      if (!v.conHist || n?.reinicia) { v.conHist = true; v.enviar({ t: 'hist', id: s.id, reinicia: true, ...s.hist.trozo(v.pocos ? 30 : VIEJO) }); } else if (n) v.enviar({ t: 'hist', id: s.id, ...n });
     }
   } finally { s.contando = false; }
 }
@@ -295,8 +298,12 @@ async function atender(cel, m) {
     case 'ver':
       if (cel.s && cel.s !== s) soltar(cel.s, cel);
       cel.s = s; cel.cols = m.cols; cel.rows = m.rows;
+      cel.pocos = !!m.pocos; cel.poco = cel.pocos && !m.completa;
       return mirar(s, cel);
     case 'tam': cel.cols = m.cols; cel.rows = m.rows; return cel.s === s && usar(s, cel);
+    case 'antes':
+      if (cel.s !== s || !s.hist || !Number.isInteger(m.hasta)) return;
+      return cel.enviar({ t: 'hist', id: s.id, antes: true, hasta: m.hasta, ...s.hist.trozo(m.todo ? Infinity : 40, m.hasta) });
     case 'soltar': if (cel.s) soltar(cel.s, cel); cel.s = null; return;
     case 'in': if (typeof m.d === 'string') { if (cel.s === s) usar(s, cel); s.p.write(m.d); } return;
     case 'texto': {

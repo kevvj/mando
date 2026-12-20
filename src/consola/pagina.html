@@ -12,6 +12,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 #v>.raya{min-height:0;height:1px;margin-top:.5em;margin-bottom:.5em;background:#444}
 #t i.q{display:inline-block;width:calc(1ch + .6px);margin-right:-.6px;height:1.35em;vertical-align:top}
 #logo{font:12px/1.35 monospace;color:#d97757;white-space:pre;margin:14px 0 10px}
+#t{overflow-anchor:none}#m.mas #logo{display:none}#m.mas::before{content:'Cargando mensajes…';display:block;color:#8c8c8c;text-align:center;margin:1em 0}
 #m>div{margin:0 0 .7em;overflow-wrap:anywhere}
 #m>.u{background:#262626;border-radius:16px;padding:.55em .9em;width:fit-content;max-width:88%;margin-left:auto;box-sizing:border-box;white-space:pre-wrap}
 #m>.u.q{background:#3a2f14;color:#e8d9b0}#m>.u.q::after{content:'Sin leer';display:block;font-size:.72em;color:#c9a94e}
@@ -48,7 +49,7 @@ function medir() {
   pintar();
 }
 let rz;
-new ResizeObserver(() => { if (pegado) alFinal(); clearTimeout(rz); rz = setTimeout(medir, 180); }).observe(caja);
+new ResizeObserver(() => { if (pegado) alFinal(); clearTimeout(rz); rz = setTimeout(medir, mias.cols ? 180 : 0); }).observe(caja);
 
 // ---------- Dibujo ----------
 const BASE = ['#3b3b3b', '#f87171', '#4ade80', '#fbbf24', '#60a5fa', '#c084fc', '#22d3ee', '#d4d4d4', '#8c8c8c', '#fca5a5', '#86efac', '#fde047', '#93c5fd', '#d8b4fe', '#67e8f9', '#ffffff'];
@@ -179,22 +180,56 @@ function markdown(s) {
   cierra();
   return r.join('');
 }
-function contar(m) {
-  if (m.reinicia) while (charla.children.length > 1) charla.lastChild.remove();
-  for (const { r, s, q } of m.m) {
-    let d = charla.lastChild;
+// Solo se cargan los últimos mensajes; los anteriores se piden al ir subiendo.
+let desde = 0, mas = false, pedido = false, copiaTodo = false;
+function pedirAntes(todo) {
+  if (!mas || pedido) return;
+  pedido = true;
+  manda({ t: 'antes', hasta: desde, todo });
+}
+const acciones = (d) => { d.textContent = d.n > 1 ? `${d.n} acciones · ${d.s}` : d.s; };
+function poner(donde, lista) {
+  for (const { r, s, q } of lista) {
+    let d = donde.lastChild;
     // Las acciones seguidas se juntan en un renglón.
-    if (r === 'h' && d.className === 'h') { d.n++; d.textContent = `${d.n} acciones · ${s}`; continue; }
+    if (r === 'h' && d?.className === 'h') { d.n++; d.s = s; acciones(d); continue; }
     d = document.createElement('div');
-    d.className = q ? 'u q' : r; d.n = 1;
+    d.className = q ? 'u q' : r; d.n = 1; d.s = s;
     if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
     if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
-    charla.appendChild(d);
+    donde.appendChild(d);
   }
+}
+function contar(m) {
+  if (m.antes) {
+    if (!pedido || m.hasta !== desde) return;
+    const f = document.createDocumentFragment(), alto = caja.scrollHeight, arriba = caja.scrollTop, primero = charla.children[1];
+    poner(f, m.m);
+    const u = f.lastChild;
+    if (u?.className === 'h' && primero?.className === 'h') { primero.n += u.n; acciones(primero); u.remove(); }
+    charla.insertBefore(f, primero || null);
+    desde = m.desde; mas = m.mas; pedido = false;
+    charla.classList.toggle('mas', mas);
+    caja.scrollTop = arriba + caja.scrollHeight - alto; // lo que se estaba leyendo no se mueve
+    if (copiaTodo && mas) pedirAntes(true); else if (copiaTodo) { copiaTodo = false; copiar(true); }
+    return boton();
+  }
+  if (m.reinicia) {
+    while (charla.children.length > 1) charla.lastChild.remove();
+    desde = m.desde || 0; mas = !!m.mas; pedido = copiaTodo = false;
+    charla.classList.toggle('mas', mas);
+  }
+  poner(charla, m.m);
   for (const s of m.leidos || []) [...charla.querySelectorAll('.q')].find((d) => d.textContent === s)?.classList.remove('q');
-  while (charla.children.length > 400) charla.children[1].remove();
+  // Con mucho acumulado se sueltan los de arriba; si se sube, se vuelven a pedir.
+  while (pegado && !pedido && charla.children.length > 400) { desde += charla.children[1].n; mas = true; charla.children[1].remove(); charla.classList.add('mas'); }
   if (pegado) alFinal();
   boton();
+}
+function copiar(todo) {
+  const c = caja.getBoundingClientRect();
+  const l = [...(completa ? [] : charla.children), ...vivo.children].filter((d) => { const r = d.getBoundingClientRect(); return d.texto !== undefined && (todo || (r.bottom > c.top && r.top < c.bottom)); }).map((d) => d.texto);
+  manda({ t: 'copiado', s: l.join('\n').trim() });
 }
 /** De la pantalla, solo lo que no está en la conversación: qué hace ahora, o la pregunta que espera respuesta. */
 function loVivo(ps) {
@@ -218,7 +253,7 @@ function loVivo(ps) {
 
 let reloj, pegado = true;
 const alFinal = () => { caja.scrollTop = caja.scrollHeight; };
-const boton = () => { pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 4; bajar.style.display = pegado ? 'none' : 'block'; };
+const boton = () => { pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 4; bajar.style.display = pegado ? 'none' : 'block'; if (!completa && caja.scrollTop < caja.clientHeight * 1.5) pedirAntes(); };
 let tarda = 0;
 function pintar() { reloj ??= setTimeout(() => { const a = performance.now(); dibujar(); tarda = performance.now() - a; }, Math.max(50, tarda * 4)); }
 function dibujar() {
@@ -255,9 +290,8 @@ window.recibe = (m) => {
   else if (m.t === 'modo') { completa = m.completa; charla.style.display = completa ? 'none' : ''; vivo.style.marginTop = completa ? 'auto' : ''; pegado = true; pintar(); }
   else if (m.t === 'letra') { caja.style.fontSize = m.px + 'px'; medir(); }
   else if (m.t === 'copiar') {
-    const c = caja.getBoundingClientRect();
-    const l = [...(completa ? [] : charla.children), ...vivo.children].filter((d) => { const r = d.getBoundingClientRect(); return d.texto !== undefined && (m.todo || (r.bottom > c.top && r.top < c.bottom)); }).map((d) => d.texto);
-    manda({ t: 'copiado', s: l.join('\n').trim() });
+    if (!m.todo || completa || !mas) return copiar(m.todo);
+    copiaTodo = true; pedirAntes(true);
   }
 };
 

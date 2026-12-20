@@ -4,7 +4,8 @@ const path = require('path');
 const { carpeta } = require('./claude');
 
 const COLA = 6 * 1024 * 1024; // de una conversación larga solo se lee el final
-const MAX = 250;
+const MAX = 2000;
+const VIEJO = 250; // lo que recibe una app que no sabe pedir más
 
 const limpio = (s) => {
   const orden = /<command-name>([^<]+)<\/command-name>/.exec(s);
@@ -39,7 +40,13 @@ function convertir(d, cola, leidos) {
 
 class Historial {
   constructor(cwd) { this.dir = carpeta(cwd); this.empezar(null); }
-  empezar(sid) { this.sid = sid; this.pos = -1; this.resto = Buffer.alloc(0); this.items = []; this.cola = []; }
+  empezar(sid) { this.sid = sid; this.pos = -1; this.resto = Buffer.alloc(0); this.items = []; this.cola = []; this.quitados = 0; }
+
+  /** Los n mensajes anteriores al número `hasta` (o los últimos). desde: número del primero; mas: si hay otros antes. */
+  trozo(n, hasta = Infinity) {
+    const fin = Math.max(0, Math.min(this.items.length, hasta - this.quitados)), ini = Math.max(0, fin - n);
+    return { m: this.items.slice(ini, fin), desde: this.quitados + ini, mas: ini > 0 };
+  }
 
   /** Lee lo nuevo. Devuelve null si no hay nada, o { reinicia, m, leidos }. */
   async leer(sid) {
@@ -62,9 +69,11 @@ class Historial {
         if (!/"type":"(user|assistant|attachment|queue-operation)"/.test(l)) continue;
         try { m.push(...convertir(JSON.parse(l), this.cola, leidos)); } catch {}
       }
-      this.items = this.items.concat(m).slice(-MAX);
+      this.items = this.items.concat(m);
+      const sobra = Math.max(0, this.items.length - MAX);
+      if (sobra) { this.items = this.items.slice(sobra); this.quitados += sobra; }
       return m.length || leidos.length || reinicia ? { reinicia, m: m.slice(-MAX), leidos } : null;
     } finally { await h.close(); }
   }
 }
-module.exports = { Historial };
+module.exports = { Historial, VIEJO };
