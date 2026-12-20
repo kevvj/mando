@@ -12,6 +12,8 @@ const cfg = require('./config');
 const claude = require('./claude');
 const { Historial, VIEJO } = require('./historial');
 const uso = require('./uso');
+const version = require('./version');
+const actualizar = require('./actualizar');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -256,10 +258,16 @@ async function abrir(m) {
 const REABRIR = path.join(cfg.DIR, 'reabrir.json');
 
 /** Espera a que ningún chat esté trabajando, anota los abiertos y sale; Mando.vbs lo levanta y se reabren. */
-async function reiniciar() {
+let reiniciando = false, pedido = false, tecla = 0;
+async function reiniciar(aMano) {
+  pedido ||= !!aMano;
+  if (reiniciando) return;
+  reiniciando = true;
+  log('reinicio pendiente', aMano ? '(pedido)' : '(actualización)');
   for (;;) {
-    const lista = resumenSesiones(await claude.activas());
-    if (lista.every((s) => s.estado === 'idle')) {
+    const lista = resumenSesiones(await claude.activas().catch(() => new Map()));
+    // Si es por una actualización, tampoco mientras alguien está escribiendo.
+    if (lista.every((s) => s.estado === 'idle') && (pedido || Date.now() - tecla > 2 * 60e3)) {
       fs.writeFileSync(REABRIR, JSON.stringify(lista.map(({ id, sid }) => ({ sid, cwd: sesiones.get(id).cwd, nombre: sesiones.get(id).nombre }))));
       log('reinicio con', lista.length, 'chats');
       for (const s of sesiones.values()) s.p.kill();
@@ -305,9 +313,10 @@ async function atender(cel, m) {
       if (cel.s !== s || !s.hist || !Number.isInteger(m.hasta)) return;
       return cel.enviar({ t: 'hist', id: s.id, antes: true, hasta: m.hasta, ...s.hist.trozo(m.todo ? Infinity : 40, m.hasta) });
     case 'soltar': if (cel.s) soltar(cel.s, cel); cel.s = null; return;
-    case 'in': if (typeof m.d === 'string') { if (cel.s === s) usar(s, cel); s.p.write(m.d); } return;
+    case 'in': if (typeof m.d === 'string') { tecla = Date.now(); if (cel.s === s) usar(s, cel); s.p.write(m.d); } return;
     case 'texto': {
       if (typeof m.s !== 'string') return;
+      tecla = Date.now();
       if (cel.s === s) usar(s, cel);
       // Pegado entre marcas, para que los saltos de línea no envíen el mensaje a medias.
       const limpio = m.s.replace(/\x1b/g, '').replace(/\r?\n/g, '\r');
@@ -408,7 +417,7 @@ const local = new WebSocketServer({ host: '127.0.0.1', port: conf.puerto, verify
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 } });
 local.on('error', (e) => { log(e.message); process.exit(e.code === 'EADDRINUSE' ? 0 : 1); });
-local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); });
+local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); setTimeout(version.confirmar, 60e3); actualizar.vigilar(log, reiniciar); });
 local.on('connection', (ws) => {
   const v = { pc: true, enviar: (o) => ws.readyState === 1 && ws.send(JSON.stringify(o)) };
   let s;
@@ -421,7 +430,7 @@ local.on('connection', (ws) => {
         if (!s) return v.enviar({ t: 'fin' });
         v.cols = m.cols; v.rows = m.rows;
         mirar(s, v);
-      } else if (m.t === 'in' && s) { if (!/^(\x1b\[[IO]|\x1b\[\?[\d;]*c|\x1b\[\d+;\d+R)+$/.test(m.d)) usar(s, v); s.p.write(m.d); }
+      } else if (m.t === 'in' && s) { if (!/^(\x1b\[[IO]|\x1b\[\?[\d;]*c|\x1b\[\d+;\d+R)+$/.test(m.d)) { tecla = Date.now(); usar(s, v); } s.p.write(m.d); }
       else if (m.t === 'tam' && s) { v.cols = m.cols; v.rows = m.rows; if (!s.duena?.pc || s.duena === v) usar(s, v); }
       else if (m.t === 'recargar') {
         conf = cfg.leer();
@@ -429,8 +438,8 @@ local.on('connection', (ws) => {
         v.enviar({ t: 'ok' });
       } else if (m.t === 'reiniciar') {
         v.enviar({ t: 'ok' });
-        reiniciar();
-      } else if (m.t === 'estado') v.enviar({ t: 'estado', rele: relé?.readyState === 1, celulares: celulares.size, sesiones: sesiones.size });
+        reiniciar(true);
+      } else if (m.t === 'estado') v.enviar({ t: 'estado', rele: relé?.readyState === 1, celulares: celulares.size, sesiones: sesiones.size, version: actualizar.CORRE, pendiente: reiniciando });
     } catch (e) { v.enviar({ t: 'error', msg: e.message }); }
   });
   ws.on('close', () => s && soltar(s, v));

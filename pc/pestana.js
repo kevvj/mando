@@ -9,6 +9,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const vigente = require('./version').vigente();
+if (vigente !== fs.realpathSync.native(__dirname)) return require(path.join(vigente, 'pestana.js')); // hay una versión más nueva
 const { WebSocket } = require('ws');
 const cfg = require('./config');
 
@@ -39,7 +41,7 @@ async function qr() {
 function estado() {
   const ws = conectar();
   ws.on('open', () => ws.send('{"t":"estado"}'));
-  ws.on('message', (d) => { const m = JSON.parse(d); console.log(`Relé: ${m.rele ? 'conectado' : 'sin conexión'} · celulares: ${m.celulares} · consolas: ${m.sesiones}`); process.exit(); });
+  ws.on('message', (d) => { const m = JSON.parse(d); console.log(`Relé: ${m.rele ? 'conectado' : 'sin conexión'} · celulares: ${m.celulares} · consolas: ${m.sesiones} · versión: ${m.version}${m.pendiente ? ' · reinicio pendiente' : ''}`); process.exit(); });
   ws.on('error', () => salir('Mando no está corriendo.', 1));
 }
 
