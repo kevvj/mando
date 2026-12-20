@@ -9,7 +9,8 @@ import Chat from './Chat';
 import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
 import Explorador from './Explorador';
 import { Btn, C, Linea, Logo } from './ui';
-import { checkForUpdate } from './update';
+import BarraFondo from './BarraFondo';
+import { apkLista, prepararEnFondo } from './update';
 import Vincular from './Vincular';
 
 const BLOQUEO_MS = 2 * 60_000;
@@ -21,6 +22,7 @@ export default function App() {
       <StatusBar style="light" />
       <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+          <BarraFondo />
           {entro ? <Candado><Principal actualizar={() => setEntro(false)} /></Candado> : <Boot onReady={() => setEntro(true)} />}
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -58,7 +60,6 @@ function Candado({ children }: { children: ReactNode }) {
 // Fuera del componente: al desbloquear se vuelve a donde se estaba.
 let guardado: { ruta: string; chat: { id: string; titulo: string } | null } = { ruta: '', chat: null };
 let pedido = 0;
-let intentada = { v: '', t: 0 }; // si una actualización falla, no se insiste en cada toque
 
 function Principal({ actualizar }: { actualizar: () => void }) {
   const [v, setV] = useState<Vinculo | null | undefined>(undefined);
@@ -105,25 +106,22 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     });
     return () => s.remove();
   }, []);
-  // Fuera de un chat (al volver a la app, salir de un chat o cambiar de carpeta), si hay versión nueva se descarga y recarga.
-  const buscando = useRef(false), ocupado = useRef(false), montado = useRef(false);
+  // Las actualizaciones se bajan por detrás (al entrar, al volver, al salir de un chat o cambiar de carpeta;
+  // máx. cada 20 s) y se aplican la próxima vez que se abre. Una APK ya bajada se instala al volver a la app
+  // tras 2 min fuera, nunca dentro de un chat.
+  const ocupado = useRef(false);
   ocupado.current = abriendo;
-  const buscar = useRef(async () => {
-    if (guardado.chat || buscando.current) return;
-    buscando.current = true;
-    const p = await checkForUpdate().catch(() => null);
-    buscando.current = false;
-    if (!p || p.kind === 'none' || guardado.chat || ocupado.current || AppState.currentState !== 'active') return;
-    const v = `${p.m.apkVersion}.${p.m.bundleVersion}`;
-    if (intentada.v === v && Date.now() - intentada.t < 10 * 60_000) return;
-    intentada = { v, t: Date.now() };
-    actualizar();
-  });
   useEffect(() => {
-    const s = AppState.addEventListener('change', (x) => { if (x === 'active') buscar.current(); });
+    let salio = 0;
+    const s = AppState.addEventListener('change', (x) => {
+      if (x === 'background') { salio = Date.now(); return; }
+      if (x !== 'active') return;
+      if (salio && Date.now() - salio > 120_000 && !guardado.chat && !ocupado.current && apkLista()) return actualizar();
+      prepararEnFondo();
+    });
     return () => s.remove();
   }, []);
-  useEffect(() => { if (montado.current) buscar.current(); montado.current = true; }, [chat, ruta]);
+  useEffect(() => { prepararEnFondo(); }, [chat, ruta]);
 
   const abrir = (r: string) => {
     nuevo.current = { n: ++pedido, titulo: 'Conversación nueva' };
