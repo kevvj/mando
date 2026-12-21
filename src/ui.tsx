@@ -13,6 +13,8 @@ const D = {
   clip: 'M16.5 7v8a4.5 4.5 0 0 1-9 0V6.5a3 3 0 0 1 6 0v8a1.5 1.5 0 0 1-3 0V7.5', // paperclip
   ir: 'M9 6l6 6-6 6', // chevron-right
   consola: 'M4 6l6 6-6 6M12 18h8', // terminal
+  micro: 'M12 2.5a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7', // microphone
+  basura: 'M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7M10 11v6M14 11v6', // trash
 };
 export function Icono({ n, size = 22, color = C.text, w = 2 }: { n: keyof typeof D; size?: number; color?: string; w?: number }) {
   return (
