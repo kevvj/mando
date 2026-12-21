@@ -169,6 +169,34 @@ function pantalla(s, vistas) {
   });
 }
 
+/** ¿Hay un cuadro abierto en la pantalla (permiso o pregunta)? */
+function cuadroAbierto(s) {
+  volcar(s);
+  return new Promise((listo) => s.term.write('', () => {
+    const b = s.term.buffer.active;
+    let t = '';
+    for (let i = Math.max(0, b.length - s.rows); i < b.length; i++) t += (b.getLine(i)?.translateToString(true) || '') + '\n';
+    listo(/esc to cancel|❯ 1\. /i.test(t));
+  }));
+}
+
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Escribe un mensaje del celular. Con «ya» (Ctrl+X Ctrl+S) nunca dentro de un cuadro de permiso o pregunta: ahí elige
+ *  opciones o manda el chat a segundo plano (pasó con Claude Code 2.1.353). Espera a que el cuadro se cierre. */
+async function mandarTexto(s, txt, ya) {
+  const desde = Date.now(), vivo = () => sesiones.has(s.id) && Date.now() - desde < 30 * 60e3;
+  while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
+  if (!sesiones.has(s.id)) return;
+  // Pegado entre marcas, para que los saltos de línea no envíen el mensaje a medias.
+  const limpio = txt.replace(/\x1b/g, '').replace(/\r?\n/g, '\r');
+  s.p.write(/[\r]/.test(limpio) || limpio.length > 200 ? `\x1b[200~${limpio}\x1b[201~` : limpio);
+  await pausa(180);
+  // Si el cuadro salió justo mientras se escribía, el texto quedó abajo en la caja: se envía cuando se cierre.
+  while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
+  if (sesiones.has(s.id)) s.p.write(ya ? '\x18\x13' : '\r'); // Ctrl+X Ctrl+S: Claude lo lee enseguida
+}
+
 /** La consola tiene un solo tamaño: el de la pestaña del PC. El celular solo lo pone si no hay pestaña; si la hay, reacomoda el texto él mismo. */
 function usar(s, v) {
   if (!v?.cols || (!v.pc && [...s.vistas].some((x) => x.pc))) return;
@@ -324,11 +352,9 @@ async function atender(cel, m) {
       if (typeof m.s !== 'string') return;
       tecla = Date.now();
       if (cel.s === s) usar(s, cel);
-      // Pegado entre marcas, para que los saltos de línea no envíen el mensaje a medias.
-      const limpio = m.s.replace(/\x1b/g, '').replace(/\r?\n/g, '\r');
-      s.p.write(/[\r]/.test(limpio) || limpio.length > 200 ? `\x1b[200~${limpio}\x1b[201~` : limpio);
-      // Ctrl+X Ctrl+S: Claude Code interrumpe lo que hace y lo lee enseguida.
-      setTimeout(() => sesiones.has(s.id) && s.p.write(m.ya ? '\x18\x13' : '\r'), 180);
+      // Sin «ya» es respuesta a un cuadro: va enseguida. Con «ya», en orden (uno que espera a que se cierre un cuadro no lo adelanta el siguiente).
+      if (!m.ya) return void mandarTexto(s, m.s, false);
+      s.envios = (s.envios || Promise.resolve()).then(() => mandarTexto(s, m.s, true)).catch(() => {});
       return;
     }
     case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
