@@ -5,7 +5,8 @@
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
 #t{position:absolute;left:6px;right:6px;top:2px;bottom:0;overflow:hidden;font:12px/1.35 monospace;color:#e6e6e6;display:flex;flex-direction:column}
 #m{margin-top:auto;font-family:sans-serif;font-size:1.2em;line-height:1.45}
-#m,#v{flex:none}
+#m,#v{flex:none;-webkit-user-select:text;user-select:text}
+#m a{color:#7fb3ff;text-decoration:underline}
 #v>div{min-height:1.35em;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
 #v>.arte{white-space:pre;overflow:hidden;text-overflow:ellipsis}
 #v>.tabla{white-space:pre;overflow:hidden}
@@ -148,8 +149,10 @@ function parrafos() {
 // ---------- Conversación ----------
 let completa = false;
 document.getElementById('logo').innerHTML = [' ▐▛███▛█', '▝▜██████▀', ' ▝▝   ▝▝'].map(esc).join('\n');
+// Enlaces: [texto](url) o la dirección sola.
+const ENLACE = /\[([^\]\n]+)\]\(([^)\s"]+)\)|(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'*])/g;
 const fino = (s) => s.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? `<code>${esc(x.slice(1, -1))}</code>`
-  : esc(x).replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, (t, a, u) => (a === u ? a : `${a} (${u})`)).replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, '$1<em>$2</em>'))).join('');
+  : esc(x).replace(ENLACE, (t, a, u, l) => (l ? `<a href="${l}">${l}</a>` : /^https?:/.test(u) ? `<a href="${u}">${a}</a>` : a === u ? a : `${a} (${u})`)).replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, '$1<em>$2</em>'))).join('');
 function markdown(s) {
   const r = [], l = s.split('\n');
   let p = [];
@@ -252,7 +255,8 @@ function loVivo(ps) {
 }
 
 let reloj, pegado = true;
-const alFinal = () => { caja.scrollTop = caja.scrollHeight; };
+// Mientras se selecciona texto no se baja solo.
+const alFinal = () => { if (getSelection().isCollapsed) caja.scrollTop = caja.scrollHeight; };
 const boton = () => { pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 4; bajar.style.display = pegado ? 'none' : 'block'; if (!completa && caja.scrollTop < caja.clientHeight * 1.5) pedirAntes(); };
 let tarda = 0;
 function pintar() { reloj ??= setTimeout(() => { const a = performance.now(); dibujar(); tarda = performance.now() - a; }, Math.max(50, tarda * 4)); }
@@ -296,7 +300,7 @@ window.recibe = (m) => {
 };
 
 // Desplazarse con el dedo, con inercia. Solo con la consola completa, al llegar al borde, si Claude maneja su propio desplazamiento, se le pide a él.
-let y = 0, resto = 0, vel = 0, cuando = 0, anima;
+let y = 0, y0 = 0, resto = 0, vel = 0, cuando = 0, anima;
 const propio = () => completa && (term.modes.mouseTrackingMode !== 'none' || term.buffer.active.type === 'alternate');
 function mover(dy) {
   const antes = caja.scrollTop;
@@ -311,7 +315,7 @@ function mover(dy) {
   const veces = Math.min(6, Math.abs(n)), raton = term.modes.mouseTrackingMode !== 'none';
   manda({ t: 'in', d: (n > 0 ? (raton ? '\x1b[<64;5;5M' : '\x1b[A') : raton ? '\x1b[<65;5;5M' : '\x1b[B').repeat(veces) });
 }
-caja.addEventListener('touchstart', (e) => { cancelAnimationFrame(anima); y = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
+caja.addEventListener('touchstart', (e) => { cancelAnimationFrame(anima); y = y0 = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
 caja.addEventListener('touchmove', (e) => {
   e.preventDefault();
   const n = e.touches[0].clientY, dt = Math.max(1, e.timeStamp - cuando);
@@ -329,6 +333,14 @@ caja.addEventListener('touchend', (e) => {
   };
   anima = requestAnimationFrame(paso);
 });
+// Tocar un enlace lo abre en el celular (si no fue para desplazarse).
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a[href]');
+  if (!a) return;
+  e.preventDefault();
+  if (Math.abs(y - y0) < 10 && getSelection().isCollapsed) manda({ t: 'abrir', url: a.href });
+});
+window.soltarSeleccion = () => getSelection().removeAllRanges();
 manda({ t: 'lista' });
 medir();
 </script></body></html>

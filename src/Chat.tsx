@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { AppState, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
 import { viendoChat } from './avisos';
@@ -69,6 +69,15 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     } else if (m.t === 'antes') con.enviar({ t: 'antes', id, hasta: m.hasta, todo: m.todo });
     else if (m.t === 'in') con.enviar({ t: 'in', id, d: m.d });
     else if (m.t === 'copiado') { await Clipboard.setStringAsync(m.s); aviso('Copiado'); }
+    else if (m.t === 'abrir' && /^https?:\/\//.test(m.url)) Linking.openURL(m.url).catch(() => aviso('No se pudo abrir el enlace'));
+  };
+  // Menú propio al seleccionar texto.
+  const elegido = async ({ key, selectedText: s }: { key: string; selectedText: string }) => {
+    web.current?.injectJavaScript('window.soltarSeleccion();true;');
+    if (!s.trim()) return;
+    if (key === 'copiar') { await Clipboard.setStringAsync(s); aviso('Copiado'); }
+    else if (key === 'citar') setTxt((t) => `${t ? t.trimEnd() + '\n' : ''}${s.trim().split('\n').map((l) => '> ' + l).join('\n')}\n`);
+    else if (key === 'abrir') { const u = s.match(/https?:\/\/\S+/)?.[0]; if (u) Linking.openURL(u).catch(() => aviso('No se pudo abrir el enlace')); else aviso('No hay enlace en lo seleccionado'); }
   };
   const enviar = () => {
     if (adj.some((a) => !a.ruta)) return aviso('Espera a que termine de subir');
@@ -116,7 +125,9 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
       <WebView<{}>
         ref={web} source={{ html }} originWhitelist={['about:*']} onShouldStartLoadWithRequest={(r) => r.url.startsWith('about:')}
         onMessage={(ev) => deWeb(ev.nativeEvent.data)} style={{ flex: 1, backgroundColor: C.bg }} overScrollMode="never" scrollEnabled={false}
-        textZoom={100} setSupportMultipleWindows={false} onRenderProcessGone={() => { viendo.current = false; web.current?.reload(); }}
+        textZoom={100} setSupportMultipleWindows={false}
+        menuItems={[{ label: 'Copiar', key: 'copiar' }, { label: 'Citar', key: 'citar' }, { label: 'Abrir enlace', key: 'abrir' }]}
+        onCustomMenuSelection={(ev) => elegido(ev.nativeEvent)} onRenderProcessGone={() => { viendo.current = false; web.current?.reload(); }}
       />
       <ScrollView horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={e.teclas}>
         {TECLAS.map(([n, d, l]) => (
