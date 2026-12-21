@@ -22,6 +22,16 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 #m code{font-family:monospace;font-size:.9em;background:#1e1e1e;border-radius:4px;padding:0 .25em}
 #m pre{font:.82em/1.4 monospace;background:#161616;border-radius:10px;padding:.7em;margin:0 0 .6em;white-space:pre-wrap}
 #m table{border-collapse:collapse;font-size:.85em;margin:0 0 .6em}#m td{border:1px solid #333;padding:.25em .5em;vertical-align:top}
+#m>.u.au{width:72%;padding:.5em .7em}
+.ab{display:flex;align-items:center;gap:.55em}
+.ab .pl{flex:none;width:2.3em;height:2.3em;border-radius:50%;border:0;background:#e6e6e6;color:#000;font-size:1em;line-height:2.3em;text-align:center;padding:0}
+.ab .pl.no{opacity:.35}
+.ab .on{flex:1;display:flex;align-items:center;gap:2px;height:1.9em}
+.ab .on i{flex:1;background:#777;border-radius:2px;min-height:3px}
+.ab .on i.ya{background:#d97757}
+.ab .du{flex:none;font-size:.78em;color:#aaa;font-variant-numeric:tabular-nums}
+.au .tx{display:none;margin-top:.45em;font-size:.88em;color:#cfcfcf;white-space:pre-wrap}
+.au.ver .tx{display:block}
 #b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
 </style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button>
 <script>/*XTERM_JS*/</script>
@@ -200,6 +210,7 @@ function poner(donde, lista) {
     d.className = q ? 'u q' : r; d.n = 1; d.s = s;
     if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
     if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
+    if (r === 'u') comoAudio(d);
     donde.appendChild(d);
   }
 }
@@ -223,12 +234,59 @@ function contar(m) {
     charla.classList.toggle('mas', mas);
   }
   poner(charla, m.m);
-  for (const s of m.leidos || []) [...charla.querySelectorAll('.q')].find((d) => d.textContent === s)?.classList.remove('q');
+  for (const s of m.leidos || []) [...charla.querySelectorAll('.q')].find((d) => d.s === s)?.classList.remove('q');
   // Con mucho acumulado se sueltan los de arriba; si se sube, se vuelven a pedir.
   while (pegado && !pedido && charla.children.length > 400) { desde += charla.children[1].n; mas = true; charla.children[1].remove(); charla.classList.add('mas'); }
   if (pegado) alFinal();
   boton();
 }
+// ---------- Audios: lo que se mandó hablando se ve como audio (con su texto al tocarlo); Claude recibió el texto.
+let audios = [], sonando = null;
+const parejo = (s) => s.replace(/\s+/g, ' ').trim();
+const reloj2 = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+function comoAudio(d) {
+  if (d.k) return;
+  const a = audios.find((x) => parejo(x.s) === parejo(d.s));
+  if (!a) return;
+  d.k = a.k; d.dur = a.dur;
+  d.classList.add('au');
+  d.innerHTML = `<div class="ab"><button class="pl${a.hay ? '' : ' no'}">▶</button><span class="on">${a.ondas.map((h) => `<i style="height:${Math.round(h * 100)}%"></i>`).join('')}</span><span class="du">${reloj2(a.dur)}</span></div><div class="tx">${esc(d.s)}</div>`;
+}
+function parar() {
+  if (!sonando) return;
+  sonando.a.pause();
+  const d = sonando.d;
+  d.querySelector('.pl').textContent = '▶';
+  d.querySelectorAll('.on i').forEach((i) => i.classList.remove('ya'));
+  d.querySelector('.du').textContent = reloj2(d.dur);
+  sonando = null;
+}
+function sonar(m) {
+  const d = [...charla.querySelectorAll('.au')].find((x) => x.k === m.k);
+  if (!d || m.falla) { if (d) d.querySelector('.pl').textContent = '▶'; return; }
+  parar();
+  const a = new Audio('data:audio/wav;base64,' + m.b), barras = [...d.querySelectorAll('.on i')];
+  sonando = { a, d };
+  d.querySelector('.pl').textContent = '❚❚';
+  a.ontimeupdate = () => {
+    const p = a.duration ? a.currentTime / a.duration : 0;
+    barras.forEach((b, i) => b.classList.toggle('ya', i / barras.length < p));
+    d.querySelector('.du').textContent = reloj2(a.currentTime);
+  };
+  a.onended = parar;
+  a.play().catch(parar);
+}
+document.addEventListener('click', (e) => {
+  const d = e.target.closest?.('.au');
+  if (!d || Math.abs(y - y0) >= 10) return;
+  if (e.target.closest('.pl')) {
+    if (sonando?.d === d) return parar();
+    if (e.target.classList.contains('no')) return;
+    e.target.textContent = '…';
+    manda({ t: 'oir', k: d.k });
+  } else if (getSelection().isCollapsed) d.classList.toggle('ver'); // tocar el audio muestra lo que entendió
+});
+
 function copiar(todo) {
   const c = caja.getBoundingClientRect();
   const l = [...(completa ? [] : charla.children), ...vivo.children].filter((d) => { const r = d.getBoundingClientRect(); return d.texto !== undefined && (todo || (r.bottom > c.top && r.top < c.bottom)); }).map((d) => d.texto);
@@ -291,6 +349,8 @@ window.recibe = (m) => {
   else if (m.t === 'pantalla') { term.reset(); term.resize(m.cols, m.rows); term.write(m.data, pintar); }
   else if (m.t === 'tam') term.resize(m.cols, m.rows);
   else if (m.t === 'hist') contar(m);
+  else if (m.t === 'audios') { audios = m.l; charla.querySelectorAll('.u').forEach(comoAudio); if (pegado) alFinal(); }
+  else if (m.t === 'sonido') sonar(m);
   else if (m.t === 'modo') { completa = m.completa; charla.style.display = completa ? 'none' : ''; vivo.style.marginTop = completa ? 'auto' : ''; pegado = true; pintar(); }
   else if (m.t === 'letra') { caja.style.fontSize = m.px + 'px'; medir(); }
   else if (m.t === 'copiar') {

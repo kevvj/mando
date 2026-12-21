@@ -4,6 +4,7 @@ import { ExpoSpeechRecognitionModule as Voz, useSpeechRecognitionEvent } from 'e
 import { AppState, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
+import { audioBase64, audiosDe, borrarGrabacion, guardarAudio } from './audios';
 import { viendoChat } from './avisos';
 import { con, type Sesion } from './conexion';
 import html from './consola/html';
@@ -63,7 +64,8 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
 
   const deWeb = async (raw: string) => {
     const m = JSON.parse(raw);
-    if (m.t === 'lista') { pasar({ t: 'modo', completa: completa || con.version < 2 }); if (letra !== 12) pasar({ t: 'letra', px: letra }); }
+    if (m.t === 'lista') { pasar({ t: 'modo', completa: completa || con.version < 2 }); if (letra !== 12) pasar({ t: 'letra', px: letra }); pasar({ t: 'audios', l: audiosDe(id) }); }
+    else if (m.t === 'oir') { const b = await audioBase64(m.k); pasar(b ? { t: 'sonido', k: m.k, b } : { t: 'sonido', k: m.k, falla: true }); }
     else if (m.t === 'tam') {
       tam.current = { cols: m.cols, rows: m.rows };
       if (viendo.current) con.enviar({ t: 'tam', id, ...tam.current }); else ver();
@@ -97,7 +99,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   const [oido, setOido] = useState('');
   const [seg, setSeg] = useState(0);
   const [corre, setCorre] = useState(0); // cuánto se deslizó (px, negativo)
-  const voz = useRef({ finales: '', parcial: '', mandar: false, activa: false, t0: 0 });
+  const voz = useRef({ finales: '', parcial: '', mandar: false, activa: false, t0: 0, niveles: [] as number[], uri: null as string | null, dur: 0, audioFin: false, enviado: null as string | null });
   const pulsado = useRef(false);
   const junto = () => `${voz.current.finales} ${voz.current.parcial}`.trim();
   useSpeechRecognitionEvent('result', (ev) => {
@@ -108,10 +110,31 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   useSpeechRecognitionEvent('error', (ev) => {
     if (voz.current.mandar && ev.error !== 'no-speech' && ev.error !== 'aborted') aviso(ev.error === 'network' ? 'Sin internet para pasar el audio a texto' : 'No se pudo oír el audio');
   });
+  // El audio se guarda en el celular (para verlo y oírlo aquí); a Claude solo le llega el texto.
+  const guardar = () => {
+    const v = voz.current;
+    if (v.enviado === null) return;
+    guardarAudio(id, v.enviado, v.uri, v.dur || Date.now() - v.t0, v.niveles);
+    v.enviado = null; v.uri = null;
+    pasar({ t: 'audios', l: audiosDe(id) });
+  };
+  useSpeechRecognitionEvent('volumechange', (ev) => { if (voz.current.activa) voz.current.niveles.push(Math.max(0, ev.value)); });
+  useSpeechRecognitionEvent('audiostart', (ev) => { voz.current.t0 = ev.timestamp || voz.current.t0; });
+  useSpeechRecognitionEvent('audioend', (ev) => {
+    const v = voz.current;
+    v.audioFin = true; v.uri = ev.uri; v.dur = ev.timestamp - v.t0;
+    if (v.enviado !== null) guardar(); else if (!v.mandar && !v.activa) { borrarGrabacion(ev.uri); v.uri = null; }
+  });
   useSpeechRecognitionEvent('end', () => {
     const v = voz.current, s = junto();
     v.activa = false; setGrabando(false); setOido(''); setCorre(0);
-    if (v.mandar) { if (s) enviarR.current(s); else aviso('No se entendió nada'); }
+    if (v.mandar) {
+      if (s) {
+        enviarR.current(s);
+        v.enviado = s;
+        if (v.audioFin) guardar(); else setTimeout(guardar, 2500); // si el archivo no llega, queda sin sonido
+      } else aviso('No se entendió nada');
+    } else if (v.audioFin) { borrarGrabacion(v.uri); v.uri = null; }
     v.mandar = false;
   });
   useEffect(() => {
@@ -130,9 +153,9 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     }
     if (!Voz.isRecognitionAvailable()) { aviso('Este celular no tiene reconocimiento de voz (instala la app de Google)'); return false; }
     if (!pulsado.current) { aviso('Mantén pulsado para grabar'); return false; }
-    voz.current = { finales: '', parcial: '', mandar: false, activa: true, t0: Date.now() };
+    voz.current = { finales: '', parcial: '', mandar: false, activa: true, t0: Date.now(), niveles: [], uri: null, dur: 0, audioFin: false, enviado: null };
     setSeg(0); setOido(''); setCorre(0); setGrabando(true);
-    Voz.start({ lang: 'es-CO', interimResults: true, continuous: true, addsPunctuation: true, maxAlternatives: 1 });
+    Voz.start({ lang: 'es-CO', interimResults: true, continuous: true, addsPunctuation: true, maxAlternatives: 1, recordingOptions: { persist: true }, volumeChangeEventOptions: { enabled: true, intervalMillis: 100 } });
     return true;
   };
   const soltar = (mandar: boolean) => {
