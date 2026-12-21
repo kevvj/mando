@@ -39,7 +39,6 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
     if (!con.enviar({ t: 'dir', ruta })) return r();
     setCargando(true); listoR.current = r; setTimeout(r, 8000);
   });
-  const arriba = useRef(true);
 
   const renglones = useMemo(() => {
     const r: Renglon[] = [];
@@ -76,12 +75,13 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         {!ruta && <Muneco alto={36} estado={listo ? ['waiting', 'busy', 'shell'].find((x) => sesiones.some((s) => s.estado === x)) ?? 'idle' : ''} />}
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
       </View>
-      <Halar recargar={recargar} arriba={arriba}>
-        <FlatList
-          data={renglones} renderItem={pinta} keyExtractor={(x) => x.k} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }}
-          initialNumToRender={14} maxToRenderPerBatch={12} windowSize={7} overScrollMode="never" scrollEventThrottle={16}
-          onScroll={(ev) => { arriba.current = ev.nativeEvent.contentOffset.y <= 0; }}
-        />
+      <Halar recargar={recargar}>
+        {(p) => (
+          <FlatList
+            {...p} data={renglones} renderItem={pinta} keyExtractor={(x) => x.k} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }}
+            initialNumToRender={14} maxToRenderPerBatch={12} windowSize={7} overScrollMode="never" scrollEventThrottle={16}
+          />
+        )}
       </Halar>
       <View style={e.pie}>
         <Btn primary label={abriendo ? 'Abriendo…' : ruta ? `Nueva conversación en ${nombre}` : 'Nueva conversación'} onPress={() => { if (!abriendo && listo) abrir(ruta); }} style={!listo || abriendo ? { opacity: 0.4 } : undefined} />
@@ -97,8 +97,15 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
 }
 // Halar hacia abajo (estando arriba del todo) recarga, igual que en withlove: la página baja con el dedo, arriba dice
 // «Suelta para recargar», y una barrita delgada se va llenando de izquierda a derecha; llega al final cuando terminó.
+// En Android, si la lista es más larga que la pantalla, la lista se queda con el gesto y esto no se entera (por eso
+// "solo bajaba en algunos casos"). Por eso, arriba del todo la lista no se desplaza sola: el gesto lo maneja esto,
+// hacia abajo recarga y hacia arriba mueve la lista a mano (con impulso); ya abajo, la lista vuelve a desplazarse sola.
 const UMBRAL = 64; // cuánto hay que bajar la página para que recargue
-function Halar({ recargar, arriba, children }: { recargar: () => Promise<unknown>; arriba: { current: boolean }; children: ReactNode }) {
+type Lista = { scrollEnabled: boolean; onScroll: (ev: { nativeEvent: { contentOffset: { y: number } } }) => void; ref: (l: { scrollToOffset: (o: { offset: number; animated?: boolean }) => void } | null) => void };
+function Halar({ recargar, children }: { recargar: () => Promise<unknown>; children: (p: Lista) => ReactNode }) {
+  const [enCima, setEnCima] = useState(true);
+  const arriba = useRef(true);
+  const lista = useRef<{ scrollToOffset: (o: { offset: number; animated?: boolean }) => void } | null>(null);
   const cargando = useRef(false);
   const baja = useRef(new Animated.Value(0)).current; // cuánto bajó la página (px)
   const avance = useRef(new Animated.Value(0)).current; // barrita: 0 a 1
@@ -120,14 +127,23 @@ function Halar({ recargar, arriba, children }: { recargar: () => Promise<unknown
     });
   };
   const hacerR = useRef(hacer); hacerR.current = hacer;
+  const ponerArriba = (si: boolean) => { if (arriba.current !== si) { arriba.current = si; setEnCima(si); } };
   const pan = useRef(PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (_, g) => !cargando.current && arriba.current && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5,
+    onMoveShouldSetPanResponderCapture: (_, g) => !cargando.current && arriba.current && Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5,
+    onPanResponderTerminationRequest: () => false,
     onPanResponderMove: (_, g) => {
-      const y = Math.min(120, Math.max(0, g.dy) * 0.5); // con resistencia, como si pesara
+      if (g.dy < 0) { baja.setValue(0); lista.current?.scrollToOffset({ offset: -g.dy, animated: false }); return; }
+      const y = Math.min(120, g.dy * 0.5); // con resistencia, como si pesara
       baja.setValue(y);
       setTexto(y >= UMBRAL ? 'Suelta para recargar' : 'Hala para recargar');
     },
-    onPanResponderRelease: (_, g) => { if (Math.min(120, Math.max(0, g.dy) * 0.5) >= UMBRAL) hacerR.current(); else volverArriba(); },
+    onPanResponderRelease: (_, g) => {
+      if (g.dy < 0) { // hacia arriba: sigue con el impulso del dedo y la lista vuelve a desplazarse sola
+        lista.current?.scrollToOffset({ offset: -g.dy + Math.max(0, -g.vy) * 350, animated: true });
+        return;
+      }
+      if (Math.min(120, g.dy * 0.5) >= UMBRAL) hacerR.current(); else volverArriba();
+    },
     onPanResponderTerminate: () => { if (!cargando.current) volverArriba(); },
   })).current;
   return (
@@ -135,7 +151,9 @@ function Halar({ recargar, arriba, children }: { recargar: () => Promise<unknown
       <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 44, alignItems: 'center', justifyContent: 'center', opacity: baja.interpolate({ inputRange: [0, 30, 44], outputRange: [0, 0, 1], extrapolate: 'clamp' }) }}>
         <Text style={{ color: C.dim, fontSize: 13 }}>{texto}</Text>
       </Animated.View>
-      <Animated.View style={{ flex: 1, transform: [{ translateY: baja }] }}>{children}</Animated.View>
+      <Animated.View style={{ flex: 1, transform: [{ translateY: baja }] }}>
+        {children({ scrollEnabled: !enCima, ref: (l) => { lista.current = l; }, onScroll: (ev) => ponerArriba(ev.nativeEvent.contentOffset.y <= 1) })}
+      </Animated.View>
       <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, opacity: verBarra }}>
         <Animated.View style={{ height: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2, backgroundColor: C.claude, width: avance.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
       </Animated.View>
