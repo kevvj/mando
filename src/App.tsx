@@ -10,10 +10,12 @@ import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
 import Explorador from './Explorador';
 import { Btn, C, Linea, Logo } from './ui';
 import BarraFondo from './BarraFondo';
-import { apkLista, prepararEnFondo } from './update';
+import { apkLista, interfazLista, prepararEnFondo, recargarYa, tomarRecarga } from './update';
 import Vincular from './Vincular';
 
 const BLOQUEO_MS = 2 * 60_000;
+const recarga = tomarRecarga();
+let desbloqueado = false;
 
 export default function App() {
   const [entro, setEntro] = useState(false);
@@ -32,7 +34,8 @@ export default function App() {
 
 /** Pide huella o PIN al entrar y al volver tras un rato: quien abra la app controla el PC. */
 function Candado({ children }: { children: ReactNode }) {
-  const [abierto, setAbierto] = useState(false);
+  const [abierto, setAbierto] = useState(!!recarga?.abierto);
+  desbloqueado = abierto;
   const pidiendo = useRef(false), salio = useRef(0);
   const pedir = async () => {
     if (pidiendo.current) return;
@@ -45,7 +48,7 @@ function Candado({ children }: { children: ReactNode }) {
     } catch {} finally { pidiendo.current = false; }
   };
   useEffect(() => {
-    pedir();
+    if (!recarga?.abierto) pedir();
     const sub = AppState.addEventListener('change', (s) => {
       if (pidiendo.current) return;
       if (s === 'background') salio.current = Date.now();
@@ -58,7 +61,7 @@ function Candado({ children }: { children: ReactNode }) {
 }
 
 // Fuera del componente: al desbloquear se vuelve a donde se estaba.
-let guardado: { ruta: string; chat: { id: string; titulo: string } | null } = { ruta: '', chat: null };
+let guardado: { ruta: string; chat: { id: string; titulo: string } | null } = { ruta: recarga?.ruta ?? '', chat: null };
 let pedido = 0;
 
 function Principal({ actualizar }: { actualizar: () => void }) {
@@ -106,22 +109,30 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     });
     return () => s.remove();
   }, []);
-  // Las actualizaciones se bajan por detrás (al entrar, al volver, al salir de un chat o cambiar de carpeta;
-  // máx. cada 20 s) y se aplican la próxima vez que se abre. Una APK ya bajada se instala al volver a la app
-  // tras 2 min fuera, nunca dentro de un chat.
+  // Las actualizaciones se bajan por detrás (al entrar, al volver, al salir de un chat o cambiar de carpeta, y cada 10 min;
+  // máx. cada 20 s). La interfaz nueva entra apenas está bajada (recarga de un segundo, vuelve a la misma carpeta),
+  // nunca dentro de un chat: ahí espera a que se salga. Una APK ya bajada se instala al volver a la app tras 2 min fuera.
   const ocupado = useRef(false);
   ocupado.current = abriendo;
+  const revisar = async () => {
+    await prepararEnFondo();
+    if (interfazLista() && !guardado.chat && !ocupado.current && AppState.currentState === 'active') {
+      ToastAndroid.show('Actualizando…', ToastAndroid.SHORT);
+      recargarYa(guardado.ruta, desbloqueado).catch(() => {});
+    }
+  };
   useEffect(() => {
     let salio = 0;
     const s = AppState.addEventListener('change', (x) => {
       if (x === 'background') { salio = Date.now(); return; }
       if (x !== 'active') return;
       if (salio && Date.now() - salio > 120_000 && !guardado.chat && !ocupado.current && apkLista()) return actualizar();
-      prepararEnFondo();
+      revisar();
     });
-    return () => s.remove();
+    const r = setInterval(revisar, 10 * 60_000);
+    return () => { s.remove(); clearInterval(r); };
   }, []);
-  useEffect(() => { prepararEnFondo(); }, [chat, ruta]);
+  useEffect(() => { revisar(); }, [chat, ruta]);
 
   const abrir = (r: string) => {
     nuevo.current = { n: ++pedido, titulo: 'Conversación nueva' };

@@ -131,6 +131,28 @@ function leerLista(): Lista | null {
 }
 const guardarLista = (l: Lista) => { try { listaF().writeSync(JSON.stringify(l)); } catch {} };
 
+/** La interfaz nueva ya está bajada e instalada: falta recargar para usarla. */
+export function interfazLista() {
+  try { const l = leerLista(); return !!l && !!Mando && !l.apk && l.apkVersion === Mando.apkVersion() && l.bundleVersion > currentBundleVersion; } catch { return false; }
+}
+// Al recargar por una actualización se vuelve a donde se estaba, sin pedir otra vez la huella (si ya estaba desbloqueada).
+type Recarga = { ruta: string; abierto: boolean; t: number };
+const recargaF = () => new File(Paths.document, 'recarga.json');
+export async function recargarYa(ruta: string, abierto: boolean) {
+  try { recargaF().writeSync(JSON.stringify({ ruta, abierto, t: Date.now() })); } catch {}
+  await reloadAppAsync('Actualización');
+}
+/** Lo guardado por recargarYa, una sola vez y solo si es reciente. */
+export function tomarRecarga(): Recarga | null {
+  try {
+    const f = recargaF();
+    if (!f.exists) return null;
+    const r = JSON.parse(f.textSync()) as Recarga;
+    f.delete();
+    return Date.now() - r.t < 60_000 ? r : null;
+  } catch { return null; }
+}
+
 /** La APK ya bajada, si es más nueva que la instalada: se instala al abrir. */
 export function apkLista(): { uri: string; version: string } | null {
   try {
