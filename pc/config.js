@@ -17,7 +17,7 @@ function leer() {
   if (fs.existsSync(ARCHIVO)) c = JSON.parse(fs.readFileSync(ARCHIVO, 'utf8'));
   const completo = {
     raiz: path.resolve(__dirname, '..', '..'),
-    rele: 'wss://mando.157-137-234-182.sslip.io',
+    rele: '', // la dirección del relé llega con la invitación (mando unirse), no va en el repo
     puerto: 47615,
     sala: azar(20), // identifica a este PC en el relé
     clave: azar(32), // cifra todo; solo viaja en el QR

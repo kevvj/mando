@@ -387,6 +387,7 @@ setInterval(() => (celulares.size || avisados.size) && avisarCambio(), 2500); //
 // ---------- Relé ----------
 let espera = 1000;
 function conectar() {
+  if (!conf.rele) return log('sin relé: falta la invitación (mando unirse <invitación>)');
   const ws = new WebSocket(`${conf.rele}/pc/${conf.sala}`, { handshakeTimeout: 10000, maxPayload: 8 * 1024 * 1024 });
   const cels = new Map();
   let vigia;
