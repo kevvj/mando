@@ -48,7 +48,7 @@ class Avisos : Service() {
     }
   }
 
-  private class Sesion(val titulo: String, val estado: String)
+  private class Sesion(val titulo: String, val estado: String, val resumen: String, val ruta: String)
 
   private val mano = Handler(Looper.getMainLooper())
   private val http = OkHttpClient.Builder().pingInterval(50, TimeUnit.SECONDS).build()
@@ -99,7 +99,7 @@ class Avisos : Service() {
 
   private fun leer(txt: String): Map<String, Sesion> {
     val a = JSONArray(txt)
-    return (0 until a.length()).associate { k -> a.getJSONObject(k).let { it.getString("id") to Sesion(it.getString("titulo"), it.getString("estado")) } }
+    return (0 until a.length()).associate { k -> a.getJSONObject(k).let { it.getString("id") to Sesion(it.getString("titulo"), it.getString("estado"), it.optString("resumen"), it.optString("ruta")) } }
   }
 
   private fun conectar() {
@@ -158,27 +158,36 @@ class Avisos : Service() {
   private fun comparar(ahora: Map<String, Sesion>) {
     for ((id, a) in antes) {
       val b = ahora[id]
-      if (b?.estado == "waiting" && a.estado != "waiting") avisar(id, "Claude te necesita", b.titulo)
-      else if (a.estado == "busy" && b?.estado != "busy") avisar(id, if (b == null) "La conversación se cerró" else "Claude terminó", (b ?: a).titulo)
+      if (b?.estado == "waiting" && a.estado != "waiting") avisar(id, "Claude te necesita", b)
+      else if (a.estado == "busy" && b?.estado != "busy") avisar(id, if (b == null) "La conversación se cerró" else "Claude terminó", b ?: a, b?.resumen ?: "", b != null)
     }
     antes = ahora
     if (ahora.values.none { it.estado == "busy" || it.estado == "waiting" }) stopSelf()
   }
 
-  private fun avisar(id: String, titulo: String, texto: String) {
+  private fun avisar(id: String, titulo: String, s: Sesion, resumen: String = "", abierto: Boolean = true) {
     // Con ese chat a la vista ya se está viendo.
     val p = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
     if (p.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && viendo == id) return
-    getSystemService(NotificationManager::class.java).notify(id, 1, armar("avisos", titulo, texto).setAutoCancel(true).build())
+    val n = armar("avisos", titulo, resumen.ifEmpty { s.titulo }).setAutoCancel(true).setContentIntent(tocar(id.hashCode()) {
+      // Al tocarla se abre ese chat; si se cerró, su carpeta.
+      it.putExtra("mandoRuta", s.ruta).putExtra("mandoTitulo", s.titulo).putExtra("mandoChat", if (abierto) id else "")
+    })
+    // Con resumen, el nombre del chat pasa al encabezado; al desplegarla se lee completo.
+    if (resumen.isNotEmpty()) n.setSubText(s.titulo).setStyle(NotificationCompat.BigTextStyle().bigText(resumen))
+    getSystemService(NotificationManager::class.java).notify(id, 1, n.build())
   }
 
   private fun armar(canal: String, titulo: String, texto: String): NotificationCompat.Builder {
-    val abrir = packageManager.getLaunchIntentForPackage(packageName)!!
     return NotificationCompat.Builder(this, canal)
       .setSmallIcon(R.drawable.mando_aviso)
       .setContentTitle(titulo)
       .setContentText(texto)
       .setPriority(if (canal == "avisos") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
-      .setContentIntent(PendingIntent.getActivity(this, 0, abrir, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+      .setContentIntent(tocar(0) {})
   }
+
+  /** Con un número distinto por chat: si no, Android le pondría a todas el destino de la última. */
+  private fun tocar(n: Int, datos: (Intent) -> Unit): PendingIntent =
+    PendingIntent.getActivity(this, n, packageManager.getLaunchIntentForPackage(packageName)!!.also(datos), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }

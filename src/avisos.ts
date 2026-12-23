@@ -1,7 +1,7 @@
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { Mando } from '../modules/mando-native/src';
 
-type Lista = { id: string; titulo: string; estado: string }[];
+type Lista = { id: string; titulo: string; estado: string; ruta?: string }[];
 let pidiendo = false;
 /** Mientras Claude trabaja, un servicio de Android sigue atento aunque se cierre la app, y avisa al terminar. */
 export async function avisarAlTerminar(v: { r: string; s: string; k: string }, antes: Lista, lista: Lista) {
@@ -12,9 +12,17 @@ export async function avisarAlTerminar(v: { r: string; s: string; k: string }, a
     if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
     // Con el estado anterior, el servicio nota también un cambio que acaba de pasar.
     const estado = (s: Lista[0]) => { const e = antes.find((a) => a.id === s.id)?.estado ?? s.estado; return e === 'shell' ? 'busy' : e; };
-    Mando.vigilar(`${v.r}/cel/${v.s}`, v.k, JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: estado(s) }))));
+    Mando.vigilar(`${v.r}/cel/${v.s}`, v.k, JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, ruta: s.ruta, estado: estado(s) }))));
   } catch {} finally { pidiendo = false; }
 }
 /** El chat que está en pantalla (o ninguno): de ese no se avisa, y su aviso se quita. */
 export const viendoChat = (id: string) => { try { Mando?.viendo?.(id); } catch {} };
+/** Llama a f con el chat (o la carpeta, si ya se cerró) de la notificación que se toque, también la que abrió la app. */
+export function alTocarAviso(f: (d: { id: string; titulo: string; ruta: string }) => void) {
+  if (!Mando?.destino) return () => {};
+  const mirar = () => { try { const d = Mando?.destino?.(); if (d) f(d); } catch {} };
+  mirar();
+  const s = Mando.addListener('tocada', mirar);
+  return () => s.remove();
+}
 export const noAvisar = () => { try { Mando?.dejar?.(); } catch {} };

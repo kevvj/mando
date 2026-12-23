@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 import { Alert, AppState, BackHandler, KeyboardAvoidingView, Text, ToastAndroid, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Admin from './Admin';
+import { alTocarAviso } from './avisos';
 import Boot from './Boot';
 import Chat from './Chat';
 import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
@@ -81,6 +82,13 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   useEffect(() => con.oir((m) => {
     if (m.t === 'abierta' && m.n === nuevo.current.n) { setAbriendo(false); setChat({ id: m.id, titulo: nuevo.current.titulo }); }
     else if (m.t === 'error' && (!m.n || m.n === nuevo.current.n)) { setAbriendo(false); Alert.alert('Mando', m.msg); }
+  }), []);
+  useEffect(() => alTocarAviso((d) => {
+    const c = d.id ? { id: d.id, titulo: d.titulo } : null;
+    const r = c ? guardado.ruta : /^(\.\.|[A-Za-z]:|\/)/.test(d.ruta) ? '' : d.ruta; // fuera de proyectos: al inicio
+    guardado = { ruta: r, chat: c }; // por si justo ahora se bloquea y pide la huella
+    nuevo.current.n = -1; // si se estaba abriendo otro, ya no salta a ese
+    setAbriendo(false); setRuta(r); setChat(c);
   }), []);
   useEffect(() => { if (!listo) setAbriendo(false); }, [listo]);
   // Conectar suele ser rápido: basta la barrita. El texto sale solo si tarda.

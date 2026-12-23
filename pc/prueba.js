@@ -137,6 +137,10 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   assert(av.m.slice(desde).every((x) => est(x) === 'busy'), 'en segundo plano no cuenta como terminado. ' + pasos());
   await av.espera((x) => av.m.indexOf(x) > desde && est(x) === 'idle', 'fin de verdad', 60000);
   console.log('✓ con algo en segundo plano no avisa que terminó');
+  const fin = av.m.slice(desde).find((x) => est(x) === 'idle').lista.find((s) => s.id === id);
+  assert.equal(fin.ruta, '');
+  assert(fin.resumen && fin.resumen.length <= 80, 'el aviso no trae resumen: ' + JSON.stringify(fin));
+  console.log('✓ el aviso trae el resultado:', fin.resumen);
   cel.enviar({ t: 'texto', id, s: 'Sin herramientas: escribe un cuento de 1500 palabras sobre un faro.' });
   await new Promise((r) => setTimeout(r, 5000));
   cel.enviar({ t: 'texto', id, s: 'Responde solo\nla palabra: mango', ya: true });

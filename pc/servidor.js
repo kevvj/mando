@@ -10,7 +10,7 @@ const { Terminal } = require('@xterm/headless');
 const { SerializeAddon } = require('@xterm/addon-serialize');
 const cfg = require('./config');
 const claude = require('./claude');
-const { Historial, VIEJO } = require('./historial');
+const { Historial, VIEJO, resultado } = require('./historial');
 const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
@@ -368,6 +368,19 @@ async function atender(cel, m) {
 /** Solo a los celulares con una app que sabe de permisos de administrador. */
 const difundir = (o) => { for (const c of celulares) if (c.admin) c.enviar(o); };
 
+/** Lo que recibe el servicio de avisos de cada chat; al terminar va con un resumen corto del resultado. */
+async function paraAviso({ id, sid, titulo, ruta, estado }) {
+  if (estado === 'shell') estado = 'busy'; // con algo en segundo plano aún no terminó
+  const s = sesiones.get(id), ya = Date.now();
+  if (!s) return { id, titulo, ruta, estado };
+  if (estado === 'busy') s.trabajo = ya;
+  if (estado !== 'idle') { s.quieto = 0; return { id, titulo, ruta, estado }; }
+  // Recién terminó: se espera un momento a que Claude Code guarde su última respuesta.
+  if (!s.quieto) s.quieto = ya - s.trabajo < 5000 ? ya : 1;
+  if (ya - s.quieto < 600) { setTimeout(avisarCambio, 400); return { id, titulo, ruta, estado: 'busy' }; }
+  return { id, titulo, ruta, estado, resumen: sid ? await resultado(s, sid).catch(() => '') : '' };
+}
+
 let cambio;
 function avisarCambio() {
   cambio ??= setTimeout(async () => {
@@ -378,7 +391,8 @@ function avisarCambio() {
     const usado = JSON.stringify({ t: 'uso', ...uso.leer(uso.ARCHIVO) });
     for (const c of celulares) if (c.ultimoUso !== usado) { c.ultimoUso = usado; c.enviar(JSON.parse(usado)); }
     for (const c of celulares) if (c.ultimaLista !== txt) { c.ultimaLista = txt; c.enviar({ t: 'sesiones', lista }); }
-    const corta = JSON.stringify(lista.map((s) => ({ id: s.id, titulo: s.titulo, estado: s.estado === 'shell' ? 'busy' : s.estado }))); // con algo en segundo plano aún no terminó
+    if (!avisados.size) return;
+    const corta = JSON.stringify(await Promise.all(lista.map(paraAviso)));
     for (const c of avisados) if (c.ultima !== corta) { c.ultima = corta; c.enviar(corta); }
   }, 250);
 }

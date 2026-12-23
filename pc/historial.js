@@ -76,4 +76,34 @@ class Historial {
     } finally { await h.close(); }
   }
 }
-module.exports = { Historial, VIEJO };
+
+/** Lo esencial de una respuesta en un renglón, para la notificación: las primeras frases que quepan, sin formato. */
+function resumir(s, max = 80) {
+  const t = s.replace(/```[\s\S]*?(```|$)/g, '\n').split('\n').filter((l) => !/^\s*(\||[-*_=]{3,}\s*$)/.test(l))
+    .map((l) => l.replace(/^[\s>]*(#+\s+|[-*+]\s+|\d+[.)]\s+)?/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|~~|`/g, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean).map((l) => (/[.:;,!?…]$/.test(l) ? l : l + '.')).join(' ');
+  if (t.length <= max) return t.replace(/[.:]$/, '');
+  let r = '';
+  for (const f of t.split(/(?<=[.!?…])\s+/)) { if ((r + ' ' + f).trim().length > max) break; r = (r + ' ' + f).trim(); }
+  if (r.length >= 25) return r.replace(/[.:]$/, ''); // un «Listo.» solo no dice nada
+  return t.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[\s.,:;]+$/, '') + '…';
+}
+
+/** Resumen de la última respuesta de Claude (vacío si no contestó nada después del último mensaje). s guarda lo ya leído. */
+async function resultado(s, sid) {
+  let h;
+  try { h = await fsp.open(path.join(carpeta(s.cwd), sid + '.jsonl')); } catch { return ''; }
+  try {
+    const { size } = await h.stat(), llave = sid + size;
+    if (s.resultado?.llave === llave) return s.resultado.txt;
+    const b = Buffer.alloc(Math.min(size, 512 * 1024));
+    const { bytesRead } = await h.read(b, 0, b.length, size - b.length);
+    const items = [], cola = [];
+    for (const l of b.toString('utf8', 0, bytesRead).split('\n')) { try { items.push(...convertir(JSON.parse(l), cola, [])); } catch {} }
+    const u = items.findLast((x) => x.r !== 'h');
+    const txt = u?.r === 'a' ? resumir(u.s) : '';
+    s.resultado = { llave, txt };
+    return txt;
+  } finally { await h.close(); }
+}
+module.exports = { Historial, VIEJO, resumir, resultado };
