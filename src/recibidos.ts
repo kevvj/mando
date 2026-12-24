@@ -62,14 +62,7 @@ export async function tener(a: Archivo, avance: (p: number) => void = () => {}) 
   return local(a);
 }
 
-/** Para mostrarla en la página del chat. */
-export async function comoImagen(a: Archivo) {
-  const u = await (await tener(a)).bytes();
-  let s = '';
-  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
-  return `data:${a.m};base64,${btoa(s)}`;
-}
-/** Con el visor de fotos, el reproductor o la app que corresponda. */
+/** Con la app que corresponda. */
 export async function abrir(a: Archivo, avance: (p: number) => void) {
   const f = await tener(a, avance);
   if (!Mando?.verArchivo) throw new Error('Falta actualizar la app');

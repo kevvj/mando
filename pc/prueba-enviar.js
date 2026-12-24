@@ -27,6 +27,17 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
   assert(!fs.existsSync(path.join(dir, 'enviados')));
   console.log('✓ rechaza lo que no se puede mandar');
 
+  // Los videos llevan vista previa, y sin ffmpeg (o dañados) se mandan igual.
+  process.env.MANDO_DIR = dir;
+  const { enTexto } = require('./enviar'), marca = (x) => enTexto(x.stdout)[0].a, malo = path.join(dir, 'malo.mp4'), video = path.join(dir, 'v.mp4');
+  fs.writeFileSync(malo, 'esto no es un video');
+  assert.equal(marca(manda([malo])).v, undefined);
+  if (spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=2:size=1280x720:rate=10', '-pix_fmt', 'yuv420p', video]).status === 0) {
+    const { v } = marca(manda([video]));
+    assert(v.m === 'image/jpeg' && v.z > 1000 && v.z < 200e3, JSON.stringify(v));
+    console.log('✓ los videos llevan vista previa');
+  } else console.log('- sin ffmpeg: no se probó la vista previa');
+
   hijos.push(spawn(process.execPath, [path.join(__dirname, '../rele/servidor.js')], { env: { ...process.env, PORT: pRele, HOST: '127.0.0.1', SALAS: c.sala }, stdio: 'ignore' }));
   const srv = spawn(process.execPath, [path.join(__dirname, 'servidor.js')], { env });
   hijos.push(srv);

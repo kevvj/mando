@@ -21,8 +21,8 @@ export type PedidoAdmin = { n: number; cmd: string; cwd: string; titulo: string;
 export type Ajustes = { sinPermisos: number; apaga: number };
 /** Algo que se aprobó solo: cuándo, carpeta, herramienta y qué. */
 export type Aprobado = { c: number; d: string; h: string; q: string };
-/** Algo que mandó Claude: número, nombre, tamaño y tipo. */
-export type Archivo = { f: string; n: string; z: number; m: string };
+/** Algo que mandó Claude: número, nombre, tamaño, tipo y, si es video, su vista previa. */
+export type Archivo = { f: string; n: string; z: number; m: string; v?: Archivo };
 export type Mensaje =
   | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)

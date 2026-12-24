@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
 import { ExpoSpeechRecognitionModule as Voz, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { AppState, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { AppState, BackHandler, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
 import { audioBase64, audiosDe, borrarGrabacion, guardarAudio } from './audios';
@@ -37,6 +37,15 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   const [nombrar, setNombrar] = useState(false);
   const [completa, setCompleta] = useState(false);
   const [menu, setMenu] = useState(false);
+  // Lo que se ve en grande (su número): la página ocupa toda la pantalla y Atrás lo cierra.
+  const [grande, setGrande] = useState('');
+  const enGrande = useRef('');
+  const agrandar = (f: string) => { enGrande.current = f; setGrande(f); };
+  useEffect(() => {
+    if (!grande) return;
+    const s = BackHandler.addEventListener('hardwareBackPress', () => { pasar({ t: 'cierra' }); agrandar(''); return true; });
+    return () => s.remove();
+  }, [grande]);
   const pasar = (m: object) => web.current?.injectJavaScript(`window.recibe(${JSON.stringify(m)});true;`);
   const toda = useRef(completa);
   // pocos: solo los últimos mensajes; los anteriores se piden al subir.
@@ -67,7 +76,13 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     const m = JSON.parse(raw);
     if (m.t === 'lista') { pasar({ t: 'modo', completa: completa || con.version < 2 }); if (letra !== 12) pasar({ t: 'letra', px: letra }); pasar({ t: 'audios', l: audiosDe(id) }); }
     else if (m.t === 'oir') { const b = await audioBase64(m.k); pasar(b ? { t: 'sonido', k: m.k, b } : { t: 'sonido', k: m.k, falla: true }); }
-    else if (m.t === 'f-imagen') recibidos.comoImagen(m.a).then((img) => pasar({ t: 'archivo', f: m.a.f, img }), () => pasar({ t: 'archivo', f: m.a.f, falla: true }));
+    else if (m.t === 'f-imagen') recibidos.tener(m.a).then((x) => pasar({ t: 'archivo', f: m.a.f, img: x.uri }), () => pasar({ t: 'archivo', f: m.a.f, falla: true }));
+    else if (m.t === 'f-grande') {
+      const { a } = m;
+      Keyboard.dismiss();
+      agrandar(a.f);
+      if (!m.tengo) recibidos.tener(a, (p) => pasar({ t: 'archivo', f: a.f, p })).then((x) => pasar({ t: 'archivo', f: a.f, p: null, url: x.uri }), (x) => pasar({ t: 'archivo', f: a.f, p: null, falla: (x as Error).message }));
+    } else if (m.t === 'f-cierra') agrandar('');
     else if (m.t === 'f-abrir' || m.t === 'f-guardar') {
       const p = (x: number) => pasar({ t: 'archivo', f: m.a.f, p: x });
       try {
@@ -211,7 +226,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={e.cab}>
+      {!grande && <View style={e.cab}>
         <Pressable onPress={atras} hitSlop={10} accessibilityLabel="Atrás" style={e.ic}><Icono n="atras" /></Pressable>
         <View style={{ flex: 1 }}>
           <Text style={e.titulo} numberOfLines={1}>{sesion?.titulo ?? titulo}</Text>
@@ -221,14 +236,15 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         </View>
         <Muneco estado={listo ? sesion?.estado || 'idle' : ''} />
         <Pressable onPress={() => setMenu(true)} hitSlop={10} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>
-      </View>
+      </View>}
       <WebView<{}>
-        ref={web} source={{ html }} originWhitelist={['about:*']} onShouldStartLoadWithRequest={(r) => r.url.startsWith('about:')}
+        ref={web} source={{ html, baseUrl: 'file:///mando/' }} allowFileAccess originWhitelist={['about:*']} onShouldStartLoadWithRequest={(r) => r.url.startsWith('about:')}
         onMessage={(ev) => deWeb(ev.nativeEvent.data)} style={{ flex: 1, backgroundColor: C.bg }} overScrollMode="never" scrollEnabled={false}
-        textZoom={100} setSupportMultipleWindows={false}
+        textZoom={100} setSupportMultipleWindows={false} mediaPlaybackRequiresUserAction={false} allowsFullscreenVideo
         menuItems={[{ label: 'Copiar', key: 'copiar' }, { label: 'Citar', key: 'citar' }, { label: 'Abrir enlace', key: 'abrir' }]}
-        onCustomMenuSelection={(ev) => elegido(ev.nativeEvent)} onRenderProcessGone={() => { viendo.current = false; web.current?.reload(); }}
+        onCustomMenuSelection={(ev) => elegido(ev.nativeEvent)} onRenderProcessGone={() => { agrandar(''); viendo.current = false; web.current?.reload(); }}
       />
+      {!grande && <>
       <ScrollView horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={e.teclas}>
         {TECLAS.map(([n, d, l]) => (
           <Pressable key={n} accessibilityLabel={l} onPress={() => con.enviar({ t: 'in', id, d })} style={({ pressed }) => [e.tecla, pressed && { backgroundColor: '#444' }]}>
@@ -273,6 +289,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
           </View>
         )}
       </View>
+      </>}
       {menu && <Menu onClose={() => setMenu(false)} items={[
         ...(sesion?.enPc ? [] : [{ label: 'Abrir pestaña en el PC', onPress: () => { con.enviar({ t: 'pc', id }); } }]),
         ...(con.version < 2 ? [] : [

@@ -40,8 +40,19 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 .f .fi .n{flex:1;min-width:0}.f .fi .n b{display:block;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .f .fi .n span{color:#8c8c8c;font-size:.8em}.f .gu{padding:.4em;margin:-.4em;color:#aaa}
 .f .av{height:3px;background:#d97757;width:0}
+#g{position:fixed;inset:0;z-index:9;background:#000;display:none;flex-direction:column;color:#e6e6e6;font:15px sans-serif}#g.si{display:flex}
+#g .ba{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 14px;z-index:1;background:#000}
+#g .ba b{flex:1;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#g .ba div{padding:10px}#g svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#g .ce{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#g img,#g video{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain}#g audio{width:90%}
+#g .no{text-align:center;padding:24px;color:#aaa}#g .no u{display:block;margin-top:16px;color:#7fb3ff}
+#g .av{height:3px;background:#d97757;width:0}
+.f .ma{position:relative}.f .ma .pl{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#000a;display:flex;align-items:center;justify-content:center;color:#fff}
+.f .ma .pl svg{width:26px;height:26px;fill:currentColor;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 #b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
 </style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button>
+<div id="g"><div class="ba"><b></b><div class="gu" role="button" aria-label="Guardar"></div><div class="x" role="button" aria-label="Cerrar"></div></div><div class="ce"></div><div class="av"></div></div>
 <script>/*XTERM_JS*/</script>
 <script>
 // xterm.js solo interpreta lo que llega, con el tamaño del PC; aquí se dibuja acomodado al ancho del celular.
@@ -60,7 +71,7 @@ function medir() {
   s.style.font = getComputedStyle(caja).font;
   const r = s.getBoundingClientRect();
   s.remove();
-  if (!caja.clientWidth || !caja.clientHeight || !r.width) return;
+  if (!caja.clientWidth || !caja.clientHeight || !r.width || g.classList.contains('si')) return; // en grande la página mide más
   const cols = Math.max(20, Math.floor(caja.clientWidth / (r.width / 50) - 0.2)), rows = Math.max(8, Math.floor(caja.clientHeight / r.height));
   if (cols === mias.cols && rows === mias.rows) return;
   mias = { cols, rows };
@@ -249,27 +260,27 @@ function contar(m) {
   boton();
 }
 // ---------- Archivos que manda Claude (íconos de Fontfine)
-const DIBUJO = { ver: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', guardar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>', archivo: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>' };
+const DIBUJO = { ver: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', guardar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>', cerrar: '<path d="M6 6l12 12M18 6L6 18"/>', archivo: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>' };
 const icono = (n) => `<svg viewBox="0 0 24 24">${DIBUJO[n]}</svg>`;
 const peso = (z) => (z < 1024 ? `${z} B` : z < 1048576 ? `${Math.round(z / 1024)} KB` : `${(z / 1048576).toFixed(1)} MB`);
 const IMAGEN = 4 * 1048576; // más grandes se bajan solo al tocarlas
 function comoArchivo(d, a) {
   d.a = a;
-  const foto = a.m.startsWith('image/') && a.z <= IMAGEN;
-  d.innerHTML = `${foto ? '<div class="es">Cargando…</div>' : ''}<div class="av"></div><div class="fi">${foto ? '' : icono(/^(video|audio)/.test(a.m) ? 'ver' : 'archivo')}<div class="n"><b></b><span>${peso(a.z)}</span></div><div class="gu" role="button" aria-label="Guardar">${icono('guardar')}</div></div>`;
+  const video = a.m.startsWith('video/'), foto = video ? a.v : a.m.startsWith('image/') && a.z <= IMAGEN ? a : null;
+  d.innerHTML = `${foto || video ? `<div class="ma"><div class="es">${foto ? 'Cargando…' : ''}</div>${video ? `<div class="pl">${icono('ver')}</div>` : ''}</div>` : ''}<div class="av"></div><div class="fi">${foto || video ? '' : icono(/^(audio|image)/.test(a.m) ? 'ver' : 'archivo')}<div class="n"><b></b><span>${peso(a.z)}</span></div><div class="gu" role="button" aria-label="Guardar">${icono('guardar')}</div></div>`;
   d.querySelector('b').textContent = a.n;
-  if (foto) manda({ t: 'f-imagen', a });
+  if (foto) manda({ t: 'f-imagen', a: foto });
 }
 function delArchivo(m) {
   for (const d of charla.querySelectorAll('.f')) {
-    if (d.a?.f !== m.f) continue;
+    if (d.a?.f !== m.f && d.a?.v?.f !== m.f) continue;
     const es = d.querySelector('.es');
     if (m.img && es) {
       const i = new Image();
       i.onload = () => { const alto = caja.scrollHeight, lejos = !pegado && d.getBoundingClientRect().bottom < 0; es.replaceWith(i); if (pegado) alFinal(); else if (lejos) caja.scrollTop += caja.scrollHeight - alto; };
-      i.onerror = () => { es.textContent = 'Toca para abrirla'; };
+      i.onerror = () => { es.textContent = d.a.v ? '' : 'Toca para abrirla'; };
       i.src = m.img;
-    } else if (m.falla && es) es.textContent = 'No se pudo cargar. Toca para reintentar';
+    } else if (m.falla && es && m.p === undefined) es.textContent = d.a.v ? '' : 'No se pudo cargar. Toca para reintentar';
     else if (m.p !== undefined) d.querySelector('.av').style.width = m.p === null ? 0 : `${m.p * 100}%`;
   }
 }
@@ -278,8 +289,76 @@ document.addEventListener('click', (e) => {
   if (!d?.a || Math.abs(y - y0) >= 10) return;
   const es = d.querySelector('.es');
   if (es && /reintentar/.test(es.textContent)) { es.textContent = 'Cargando…'; return manda({ t: 'f-imagen', a: d.a }); }
-  manda({ t: e.target.closest('.gu') ? 'f-guardar' : 'f-abrir', a: d.a });
+  if (e.target.closest('.gu')) manda({ t: 'f-guardar', a: d.a });
+  else if (/^(image|video|audio)/.test(d.a.m)) agrandar(d.a, d.a.v ? '' : d.querySelector('.ma img')?.src);
+  else manda({ t: 'f-abrir', a: d.a });
 });
+
+// En grande, dentro del chat: imágenes con zoom (dos dedos o doble toque), videos y audios. Guardar es aparte.
+const g = document.getElementById('g'), centro = g.querySelector('.ce'), avance = g.querySelector('.av');
+g.querySelector('.gu').innerHTML = icono('guardar');
+g.querySelector('.x').innerHTML = icono('cerrar');
+let ver = null, k = 1, tx = 0, ty = 0;
+function agrandar(a, src) {
+  cerrarGrande();
+  ver = a;
+  g.querySelector('b').textContent = a.n;
+  g.classList.add('si');
+  if (src) mostrar(src); else centro.innerHTML = '<div class="no">Cargando…</div>';
+  manda({ t: 'f-grande', a, tengo: !!src });
+}
+function cerrarGrande() {
+  ver = null; k = 1; tx = ty = 0; avance.style.width = 0;
+  const v = centro.querySelector('video,audio');
+  if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+  centro.innerHTML = '';
+  g.classList.remove('si');
+}
+function mostrar(src) {
+  const que = ver.m.split('/')[0], el = document.createElement(que === 'image' ? 'img' : que);
+  if (que !== 'image') { el.controls = el.autoplay = el.playsInline = true; el.setAttribute('controlslist', 'nodownload'); }
+  el.onerror = () => noSePudo('No se puede ver aquí');
+  el.src = src;
+  centro.replaceChildren(el);
+}
+function noSePudo(s) {
+  centro.innerHTML = '<div class="no"><span></span><u role="button">Abrir con otra app</u></div>';
+  centro.querySelector('span').textContent = s;
+  centro.querySelector('u').onclick = () => manda({ t: 'f-abrir', a: ver });
+}
+function delGrande(m) {
+  if (!ver || ver.f !== m.f) return;
+  if (m.p !== undefined) avance.style.width = `${(m.p || 0) * 100}%`;
+  if (m.url) mostrar(m.url); else if (m.falla && m.p === null) noSePudo(m.falla);
+}
+g.querySelector('.x').onclick = () => { cerrarGrande(); manda({ t: 'f-cierra' }); };
+g.querySelector('.gu').onclick = () => manda({ t: 'f-guardar', a: ver });
+let antes = null, toque = 0;
+const encuadrar = () => {
+  const i = centro.querySelector('img');
+  if (!i) return;
+  const w = centro.clientWidth, h = centro.clientHeight, e = i.naturalWidth ? Math.min(w / i.naturalWidth, h / i.naturalHeight) : 1;
+  const mx = Math.max(0, (i.naturalWidth * e * k - w) / 2), my = Math.max(0, (i.naturalHeight * e * k - h) / 2);
+  tx = Math.min(mx, Math.max(-mx, tx)); ty = Math.min(my, Math.max(-my, ty));
+  i.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
+};
+const acercar = (n, px, py) => { n = Math.min(8, Math.max(1, n)); tx = px - (px - tx) * n / k; ty = py - (py - ty) * n / k; k = n; };
+const dedos = (e) => {
+  const l = [...e.touches], c = centro.getBoundingClientRect(), m = (q) => l.reduce((s, x) => s + x[q], 0) / l.length;
+  return { n: l.length, x: m('clientX') - c.left - c.width / 2, y: m('clientY') - c.top - c.height / 2, d: l[1] ? Math.hypot(l[0].clientX - l[1].clientX, l[0].clientY - l[1].clientY) : 0 };
+};
+centro.addEventListener('touchstart', (e) => {
+  antes = dedos(e);
+  if (antes.n > 1) toque = 0;
+  else if (e.timeStamp - toque < 300) { toque = 0; if (k > 1) { k = 1; tx = ty = 0; } else acercar(2.5, antes.x, antes.y); encuadrar(); }
+  else toque = e.timeStamp;
+}, { passive: true });
+centro.addEventListener('touchmove', (e) => {
+  const a = dedos(e);
+  if (antes?.n === a.n) { if (Math.hypot(a.x - antes.x, a.y - antes.y) > 6) toque = 0; tx += a.x - antes.x; ty += a.y - antes.y; if (a.d && antes.d) acercar(k * a.d / antes.d, a.x, a.y); encuadrar(); }
+  antes = a;
+}, { passive: true });
+centro.addEventListener('touchend', (e) => { antes = e.touches.length ? dedos(e) : null; }, { passive: true });
 
 // ---------- Audios: lo que se mandó hablando se ve como audio (con su texto al tocarlo); Claude recibió el texto.
 let audios = [], sonando = null;
@@ -392,7 +471,8 @@ window.recibe = (m) => {
   else if (m.t === 'hist') contar(m);
   else if (m.t === 'audios') { audios = m.l; charla.querySelectorAll('.u').forEach(comoAudio); if (pegado) alFinal(); }
   else if (m.t === 'sonido') sonar(m);
-  else if (m.t === 'archivo') delArchivo(m);
+  else if (m.t === 'archivo') { delArchivo(m); delGrande(m); }
+  else if (m.t === 'cierra') cerrarGrande();
   else if (m.t === 'modo') { completa = m.completa; charla.style.display = completa ? 'none' : ''; vivo.style.marginTop = completa ? 'auto' : ''; pegado = true; pintar(); }
   else if (m.t === 'letra') { caja.style.fontSize = m.px + 'px'; medir(); }
   else if (m.t === 'copiar') {

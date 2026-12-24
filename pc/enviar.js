@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawnSync } = require('child_process');
 const { DIR } = require('./config');
 
 const CARPETA = path.join(DIR, 'enviados'), MAX = 50 * 1024 * 1024, PARTE = 192 * 1024, DIAS = 30;
@@ -13,6 +14,17 @@ const MIME = {
   pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', json: 'application/json', html: 'text/html', zip: 'application/zip', apk: 'application/vnd.android.package-archive',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
+
+const tipo = (n) => MIME[path.extname(n).slice(1).toLowerCase()] || 'application/octet-stream';
+
+/** La vista previa de un video es otro archivo, con un número que sale del suyo. */
+const vistaDe = (id) => crypto.createHash('sha256').update('vista ' + id).digest('hex').slice(0, 16);
+function sacarVista(id, video) {
+  const d = path.join(CARPETA, `${vistaDe(id)}-vista.jpg`);
+  // Sin ffmpeg, o si falla, el video se manda igual y sale sin vista previa.
+  const x = spawnSync('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', '-i', video, '-vf', "thumbnail,scale='min(720,iw)':-2", '-frames:v', '1', '-q:v', '5', d], { timeout: 20000, windowsHide: true, stdio: 'ignore' });
+  if (x.status !== 0) try { fs.unlinkSync(d); } catch {}
+}
 
 /** Copia el archivo y devuelve su número. La copia queda aunque después se borre o cambie el original. */
 function guardar(ruta) {
@@ -28,11 +40,12 @@ function guardar(ruta) {
   const d = path.join(CARPETA, `${id}-${nombre}`);
   fs.copyFileSync(r, d);
   fs.utimesSync(d, new Date(), new Date()); // Windows copia también la fecha vieja
+  if (tipo(nombre).startsWith('video/')) sacarVista(id, d);
   return { id, nombre };
 }
 
 const sabidos = new Map();
-/** { f: número, n: nombre, z: tamaño, m: tipo, ruta }, o null si no existe o ya se borró. */
+/** { f: número, n: nombre, z: tamaño, m: tipo, ruta, v: vista previa si es video }, o null si no existe o ya se borró. */
 function buscar(id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return null;
   const ya = sabidos.get(id);
@@ -41,7 +54,8 @@ function buscar(id) {
     const a = fs.readdirSync(CARPETA).find((x) => x.startsWith(id + '-'));
     if (!a) return null;
     const ruta = path.join(CARPETA, a), n = a.slice(17);
-    const r = { f: id, n, z: fs.statSync(ruta).size, m: MIME[path.extname(n).slice(1).toLowerCase()] || 'application/octet-stream', ruta };
+    const r = { f: id, n, z: fs.statSync(ruta).size, m: tipo(n), ruta };
+    if (r.m.startsWith('video/')) { const v = buscar(vistaDe(id)); if (v) r.v = { f: v.f, n: v.n, z: v.z, m: v.m }; }
     sabidos.set(id, r);
     return r;
   } catch { return null; }
