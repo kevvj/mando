@@ -1,5 +1,9 @@
 package app.mando.nativekit
 
+import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
@@ -9,6 +13,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import androidx.core.app.NotificationCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
@@ -31,10 +36,12 @@ class MandoModule : Module() {
     return if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null else r
   }
 
-  /** A la carpeta Descargas del celular. */
+  /** A la carpeta Descargas del celular, con una notificación que lo abre. */
   private fun guardar(f: File, nombre: String, tipo: String) {
     if (Build.VERSION.SDK_INT < 29) {
-      f.copyTo(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), nombre), overwrite = true)
+      val d = f.copyTo(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), nombre), overwrite = true)
+      @Suppress("DEPRECATION")
+      ctx.getSystemService(DownloadManager::class.java).addCompletedDownload(nombre, nombre, true, tipo, d.path, d.length(), true)
       return
     }
     val r = ctx.contentResolver
@@ -51,6 +58,21 @@ class MandoModule : Module() {
       r.delete(u, null, null)
       throw e
     }
+    avisarGuardado(u, nombre, tipo)
+  }
+
+  private fun avisarGuardado(u: Uri, nombre: String, tipo: String) {
+    val nm = ctx.getSystemService(NotificationManager::class.java)
+    // Sale arriba un momento, sin sonido.
+    nm.createNotificationChannel(NotificationChannel("guardados", "Archivos guardados", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+    val i = Intent(Intent.ACTION_VIEW).setDataAndType(u, tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    nm.notify(u.toString(), 2, NotificationCompat.Builder(ctx, "guardados")
+      .setSmallIcon(R.drawable.mando_aviso)
+      .setContentTitle(nombre)
+      .setContentText("Guardado en Descargas. Toca para abrirlo")
+      .setContentIntent(PendingIntent.getActivity(ctx, 0, i, PendingIntent.FLAG_IMMUTABLE))
+      .setAutoCancel(true)
+      .build())
   }
 
   override fun definition() = ModuleDefinition {

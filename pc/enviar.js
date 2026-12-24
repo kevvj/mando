@@ -85,6 +85,7 @@ const ORDEN = `node '${path.join(__dirname, 'pestana.js').replace(/\\/g, '/')}' 
 /** Lo que se le explica a Claude en cada chat. */
 const aviso = () => `El usuario suele leer este chat desde el celular, donde no puede abrir archivos del PC. Cuando crees algo para que lo vea (imagen, diagrama, gráfica, video, PDF, documento) o te pida un archivo, mándaselo con la herramienta Bash, en primer plano:
 ${ORDEN} 'RUTA' ['OTRA RUTA']
+Hazlo antes de tu respuesta final aunque no te lo pida, y también si antes en este chat solo dabas la ruta: desde el celular la ruta no le sirve.
 Le aparece en la conversación: las imágenes se ven ahí mismo, los videos se reproducen y lo demás se abre o se guarda. Máximo 50 MB cada uno. Los diagramas y gráficas mándalos como PNG con letra grande, legible en una pantalla angosta; los videos, en MP4 (H.264). No mandes código ni archivos que no pidió, ni nada con claves o datos privados sin que lo pida.`;
 
 module.exports = { guardar, enTexto, trozo, limpiar, aviso, ORDEN };

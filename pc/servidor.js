@@ -68,7 +68,8 @@ const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
   permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`, `Bash(${enviados.ORDEN}:*)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
-  hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, 'permiso.js').replace(/\\/g, '/')}"`, timeout: 15 }] }] },
+  hooks: Object.fromEntries([['PermissionRequest', 'permiso.js'], ['SessionStart', 'instrucciones.js']].map(([cuando, f]) =>
+    [cuando, [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, f).replace(/\\/g, '/')}"`, timeout: 15 }] }]])),
 }));
 enviados.limpiar();
 for (const n of fs.readdirSync(ARCHIVOS)) {
@@ -117,7 +118,7 @@ function resumenSesiones(act) {
 }
 
 function crear({ cwd, args, titulo, sid, cols = 110, rows = 32, id = crypto.randomBytes(6).toString('hex') }) {
-  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...(args.includes('--append-system-prompt') ? [] : ['--append-system-prompt', [enviados.aviso(), admin.instalado() && admin.aviso()].filter(Boolean).join('\n\n')]), ...args];
+  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...args];
   const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: { ...entorno(), MANDO_ID: id } });
   const term = new Terminal({ cols, rows, scrollback: 3000, allowProposedApi: true });
   const ser = new SerializeAddon();
