@@ -7,6 +7,7 @@
 //   mando unirse INVITACION      usar el servidor de quien te invitó
 //   mando invitar [--nueva]      solo el dueño del servidor: crea el instalador para los amigos (--nueva anula la anterior)
 //   mando admin instalar|quitar  aprobar cosas de administrador desde el celular
+//   mando enviar RUTA...         manda archivos al celular, al chat donde se corre (lo usa Claude)
 //   mando admin                  pide permiso para lo que llegue por la entrada (lo usa Claude)
 const fs = require('fs');
 const path = require('path');
@@ -97,6 +98,16 @@ function invitar() {
   } catch (e) { salir(e.message, 1); }
 }
 
+function enviar() {
+  if (!process.env.MANDO_ID) salir('Solo sirve dentro de un chat de Mando.', 1);
+  if (!resto.length) salir('Uso: mando enviar RUTA [OTRA RUTA]', 1);
+  let mal = 0;
+  for (const r of resto) {
+    try { const { id, nombre } = require('./enviar').guardar(r); console.log(`Enviado al celular: ${nombre} [mando-enviado ${id}]`); } catch (e) { mal = 1; console.log(e.message); }
+  }
+  process.exit(mal);
+}
+
 function admin() {
   const elevar = (args) => spawnSync('powershell.exe', ['-NoProfile', '-Command', "$ErrorActionPreference = 'Stop'; try { Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList $env:MANDO_ARGS } catch { exit 1 }"], {
     stdio: 'inherit', env: { ...process.env, PSModulePath: '', MANDO_ARGS: `-NoProfile -ExecutionPolicy Bypass -File "${path.join(__dirname, 'admin', 'instalar-admin.ps1')}" ${args}` },
@@ -168,5 +179,6 @@ else if (orden === 'carpeta') carpeta();
 else if (orden === 'unirse') unirse();
 else if (orden === 'invitar') invitar();
 else if (orden === 'admin') admin();
+else if (orden === 'enviar') enviar();
 else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
 else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });

@@ -32,6 +32,14 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 .ab .du{flex:none;font-size:.78em;color:#aaa;font-variant-numeric:tabular-nums}
 .au .tx{display:none;margin-top:.45em;font-size:.88em;color:#cfcfcf;white-space:pre-wrap}
 .au.ver .tx{display:block}
+#m>.f{width:fit-content;max-width:88%;background:#161616;border-radius:14px;overflow:hidden;-webkit-user-select:none;user-select:none}
+.f img{display:block;max-width:100%;max-height:60vh;background:#fff}
+.f .es{width:60vw;height:34vw;display:flex;align-items:center;justify-content:center;color:#8c8c8c;font-size:.85em}
+.f .fi{display:flex;align-items:center;gap:.6em;padding:.5em .7em}
+.f .fi svg{flex:none;width:1.7em;height:1.7em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.f .fi .n{flex:1;min-width:0}.f .fi .n b{display:block;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f .fi .n span{color:#8c8c8c;font-size:.8em}.f .gu{padding:.4em;margin:-.4em;color:#aaa}
+.f .av{height:3px;background:#d97757;width:0}
 #b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
 </style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button>
 <script>/*XTERM_JS*/</script>
@@ -202,14 +210,14 @@ function pedirAntes(todo) {
 }
 const acciones = (d) => { d.textContent = d.n > 1 ? `${d.n} acciones · ${d.s}` : d.s; };
 function poner(donde, lista) {
-  for (const { r, s, q } of lista) {
+  for (const { r, s, q, a } of lista) {
     let d = donde.lastChild;
     // Las acciones seguidas se juntan en un renglón.
     if (r === 'h' && d?.className === 'h') { d.n++; d.s = s; acciones(d); continue; }
     d = document.createElement('div');
     d.className = q ? 'u q' : r; d.n = 1; d.s = s;
     if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
-    if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
+    if (a) comoArchivo(d, a); else if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
     if (r === 'u') comoAudio(d);
     donde.appendChild(d);
   }
@@ -240,6 +248,39 @@ function contar(m) {
   if (pegado) alFinal();
   boton();
 }
+// ---------- Archivos que manda Claude (íconos de Fontfine)
+const DIBUJO = { ver: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', guardar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>', archivo: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>' };
+const icono = (n) => `<svg viewBox="0 0 24 24">${DIBUJO[n]}</svg>`;
+const peso = (z) => (z < 1024 ? `${z} B` : z < 1048576 ? `${Math.round(z / 1024)} KB` : `${(z / 1048576).toFixed(1)} MB`);
+const IMAGEN = 4 * 1048576; // más grandes se bajan solo al tocarlas
+function comoArchivo(d, a) {
+  d.a = a;
+  const foto = a.m.startsWith('image/') && a.z <= IMAGEN;
+  d.innerHTML = `${foto ? '<div class="es">Cargando…</div>' : ''}<div class="av"></div><div class="fi">${foto ? '' : icono(/^(video|audio)/.test(a.m) ? 'ver' : 'archivo')}<div class="n"><b></b><span>${peso(a.z)}</span></div><div class="gu" role="button" aria-label="Guardar">${icono('guardar')}</div></div>`;
+  d.querySelector('b').textContent = a.n;
+  if (foto) manda({ t: 'f-imagen', a });
+}
+function delArchivo(m) {
+  for (const d of charla.querySelectorAll('.f')) {
+    if (d.a?.f !== m.f) continue;
+    const es = d.querySelector('.es');
+    if (m.img && es) {
+      const i = new Image();
+      i.onload = () => { const alto = caja.scrollHeight, lejos = !pegado && d.getBoundingClientRect().bottom < 0; es.replaceWith(i); if (pegado) alFinal(); else if (lejos) caja.scrollTop += caja.scrollHeight - alto; };
+      i.onerror = () => { es.textContent = 'Toca para abrirla'; };
+      i.src = m.img;
+    } else if (m.falla && es) es.textContent = 'No se pudo cargar. Toca para reintentar';
+    else if (m.p !== undefined) d.querySelector('.av').style.width = m.p === null ? 0 : `${m.p * 100}%`;
+  }
+}
+document.addEventListener('click', (e) => {
+  const d = e.target.closest?.('.f');
+  if (!d?.a || Math.abs(y - y0) >= 10) return;
+  const es = d.querySelector('.es');
+  if (es && /reintentar/.test(es.textContent)) { es.textContent = 'Cargando…'; return manda({ t: 'f-imagen', a: d.a }); }
+  manda({ t: e.target.closest('.gu') ? 'f-guardar' : 'f-abrir', a: d.a });
+});
+
 // ---------- Audios: lo que se mandó hablando se ve como audio (con su texto al tocarlo); Claude recibió el texto.
 let audios = [], sonando = null;
 const parejo = (s) => s.replace(/\s+/g, ' ').trim();
@@ -351,6 +392,7 @@ window.recibe = (m) => {
   else if (m.t === 'hist') contar(m);
   else if (m.t === 'audios') { audios = m.l; charla.querySelectorAll('.u').forEach(comoAudio); if (pegado) alFinal(); }
   else if (m.t === 'sonido') sonar(m);
+  else if (m.t === 'archivo') delArchivo(m);
   else if (m.t === 'modo') { completa = m.completa; charla.style.display = completa ? 'none' : ''; vivo.style.marginTop = completa ? 'auto' : ''; pegado = true; pintar(); }
   else if (m.t === 'letra') { caja.style.fontSize = m.px + 'px'; medir(); }
   else if (m.t === 'copiar') {

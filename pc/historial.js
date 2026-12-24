@@ -3,6 +3,7 @@ const fsp = require('fs').promises;
 const path = require('path');
 const { carpeta } = require('./claude');
 const { cierre } = require('./pregunta');
+const { enTexto } = require('./enviar');
 
 const COLA = 6 * 1024 * 1024; // de una conversación larga solo se lee el final
 const MAX = 2000;
@@ -20,11 +21,15 @@ const accion = (x) => {
   return `${x.name.replace(/^mcp__.*__/, '')}${d ? ': ' + String(d).split('\n')[0].slice(0, 140) : ''}`;
 };
 
-/** Un renglón del archivo -> lo que se muestra: u (usuario), a (Claude), h (acción). */
+/** Un renglón del archivo -> lo que se muestra: u (usuario), a (Claude), h (acción), f (archivo que mandó Claude). */
 function convertir(d, cola, leidos) {
   if (d.isSidechain || d.isMeta || d.isCompactSummary) return [];
   if (d.type === 'assistant' && Array.isArray(d.message?.content)) {
     return d.message.content.map((x) => (x.type === 'text' && x.text.trim() ? { r: 'a', s: x.text } : x.type === 'tool_use' ? { r: 'h', s: accion(x) } : null)).filter(Boolean);
+  }
+  if (d.type === 'user' && Array.isArray(d.message?.content)) {
+    const f = d.message.content.filter((x) => x.type === 'tool_result').flatMap((x) => enTexto(typeof x.content === 'string' ? x.content : (x.content || []).map((y) => y.text || '').join('\n')));
+    if (f.length) return f;
   }
   // Lo escrito mientras Claude trabaja se guarda al encolarlo y otra vez cuando lo lee.
   const encola = d.type === 'queue-operation' && d.operation === 'enqueue';
@@ -101,7 +106,7 @@ async function resultado(s, sid) {
     const { bytesRead } = await h.read(b, 0, b.length, size - b.length);
     const items = [], cola = [];
     for (const l of b.toString('utf8', 0, bytesRead).split('\n')) { try { items.push(...convertir(JSON.parse(l), cola, [])); } catch {} }
-    const u = items.findLast((x) => x.r !== 'h');
+    const u = items.findLast((x) => x.r === 'u' || x.r === 'a');
     const q = u?.r === 'a' ? cierre(u.s) : null;
     const r = { resumen: q ? q.s : u?.r === 'a' ? resumir(u.s) : '', cierre: q ? (q.sino ? 'sino' : 'abierta') : undefined };
     s.resultado = { llave, r };

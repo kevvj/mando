@@ -11,6 +11,8 @@ type Native = {
   openInstallPermission(): void;
   installApk(path: string): Promise<void>;
   nombreArchivo?(uri: string): string | null;
+  verArchivo?(uri: string, tipo: string): boolean;
+  guardarArchivo?(uri: string, nombre: string, tipo: string): Promise<void>;
   vigilar?(url: string, clave: string, lista: string): void;
   viendo?(id: string): void;
   dejar?(): void;

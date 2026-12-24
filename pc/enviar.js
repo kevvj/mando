@@ -1,0 +1,76 @@
+// Lo que Claude le manda al celular: `mando enviar RUTA…`. Se guarda una copia y se imprime una marca; el celular la ve en la
+// conversación (historial.js la reconoce) y baja el archivo por partes.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { DIR } = require('./config');
+
+const CARPETA = path.join(DIR, 'enviados'), MAX = 50 * 1024 * 1024, PARTE = 192 * 1024, DIAS = 30;
+const MARCA = /\[mando-enviado ([0-9a-f]{16})\]/g;
+const MIME = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', mkv: 'video/x-matroska', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4',
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/plain', csv: 'text/csv', json: 'application/json', html: 'text/html', zip: 'application/zip', apk: 'application/vnd.android.package-archive',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+};
+
+/** Copia el archivo y devuelve su número. La copia queda aunque después se borre o cambie el original. */
+function guardar(ruta) {
+  const r = path.resolve(ruta);
+  let st;
+  try { st = fs.statSync(r); } catch { throw new Error(`No existe: ${r}`); }
+  if (!st.isFile()) throw new Error(`No es un archivo: ${r}`);
+  if (!st.size) throw new Error(`Está vacío: ${r}`);
+  if (st.size > MAX) throw new Error(`Pesa ${Math.ceil(st.size / 1048576)} MB y el máximo es 50 MB: ${r}`);
+  const id = crypto.randomBytes(8).toString('hex');
+  const nombre = path.basename(r).normalize('NFC').replace(/[^\p{L}\p{N} ._()-]+/gu, '_').slice(-80);
+  fs.mkdirSync(CARPETA, { recursive: true });
+  const d = path.join(CARPETA, `${id}-${nombre}`);
+  fs.copyFileSync(r, d);
+  fs.utimesSync(d, new Date(), new Date()); // Windows copia también la fecha vieja
+  return { id, nombre };
+}
+
+const sabidos = new Map();
+/** { f: número, n: nombre, z: tamaño, m: tipo, ruta }, o null si no existe o ya se borró. */
+function buscar(id) {
+  if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return null;
+  const ya = sabidos.get(id);
+  if (ya) return ya;
+  try {
+    const a = fs.readdirSync(CARPETA).find((x) => x.startsWith(id + '-'));
+    if (!a) return null;
+    const ruta = path.join(CARPETA, a), n = a.slice(17);
+    const r = { f: id, n, z: fs.statSync(ruta).size, m: MIME[path.extname(n).slice(1).toLowerCase()] || 'application/octet-stream', ruta };
+    sabidos.set(id, r);
+    return r;
+  } catch { return null; }
+}
+
+/** Los archivos que aparecen en la salida de un comando, para la conversación. */
+const enTexto = (s) => [...s.matchAll(MARCA)].map((x) => buscar(x[1])).filter(Boolean).map(({ ruta, ...a }) => ({ r: 'f', s: `Archivo: ${a.n}`, a }));
+
+async function trozo(id, desde) {
+  const a = buscar(id);
+  if (!a || !Number.isInteger(desde) || desde < 0 || desde >= a.z) throw new Error('Ese archivo ya no está en el PC');
+  const h = await fs.promises.open(a.ruta);
+  try {
+    const b = Buffer.alloc(Math.min(PARTE, a.z - desde));
+    const { bytesRead } = await h.read(b, 0, b.length, desde);
+    return { desde, total: a.z, b64: b.toString('base64', 0, bytesRead) };
+  } finally { await h.close(); }
+}
+
+function limpiar() {
+  let l = [];
+  try { l = fs.readdirSync(CARPETA); } catch {}
+  for (const n of l) { const r = path.join(CARPETA, n); try { if (Date.now() - fs.statSync(r).mtimeMs > DIAS * 864e5) fs.unlinkSync(r); } catch {} }
+}
+
+const ORDEN = `node '${path.join(__dirname, 'pestana.js').replace(/\\/g, '/')}' enviar`;
+/** Lo que se le explica a Claude en cada chat. */
+const aviso = () => `El usuario suele leer este chat desde el celular, donde no puede abrir archivos del PC. Cuando crees algo para que lo vea (imagen, diagrama, gráfica, video, PDF, documento) o te pida un archivo, mándaselo con la herramienta Bash, en primer plano:
+${ORDEN} 'RUTA' ['OTRA RUTA']
+Le aparece en la conversación: las imágenes se ven ahí mismo, los videos se reproducen y lo demás se abre o se guarda. Máximo 50 MB cada uno. Los diagramas y gráficas mándalos como PNG con letra grande, legible en una pantalla angosta; los videos, en MP4 (H.264). No mandes código ni archivos que no pidió, ni nada con claves o datos privados sin que lo pida.`;
+
+module.exports = { guardar, enTexto, trozo, limpiar, aviso, ORDEN };

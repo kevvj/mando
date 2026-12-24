@@ -21,12 +21,15 @@ export type PedidoAdmin = { n: number; cmd: string; cwd: string; titulo: string;
 export type Ajustes = { sinPermisos: number; apaga: number };
 /** Algo que se aprobó solo: cuándo, carpeta, herramienta y qué. */
 export type Aprobado = { c: number; d: string; h: string; q: string };
+/** Algo que mandó Claude: número, nombre, tamaño y tipo. */
+export type Archivo = { f: string; n: string; z: number; m: string };
 export type Mensaje =
   | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)
   | { t: 'hola'; pc: string; raiz: string; version?: number }
-  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h'; s: string; q?: 1 }[]; leidos?: string[]; desde?: number; mas?: boolean; antes?: boolean; hasta?: number }
+  | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h' | 'f'; s: string; q?: 1; a?: Archivo }[]; leidos?: string[]; desde?: number; mas?: boolean; antes?: boolean; hasta?: number }
   | { t: 'recibido'; n: number; van: number; ruta?: string }
+  | { t: 'trozo'; f: string; desde?: number; total?: number; b64?: string; error?: string }
   | { t: 'sesiones'; lista: Sesion[] }
   | { t: 'abierta'; n: number; id: string }
   | { t: 'pantalla'; id: string; cols: number; rows: number; data: string }
@@ -58,7 +61,7 @@ export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStor
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
-  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador; desde la 5: activarlos desde la app; desde la 6: no pedir permisos y órdenes para el PC. */
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador; desde la 5: activarlos desde la app; desde la 6: no pedir permisos y órdenes para el PC; desde la 7: archivos que manda Claude. */
   version = 1;
   uso: Uso = {};
   ajustes: Ajustes = { sinPermisos: 0, apaga: 0 };

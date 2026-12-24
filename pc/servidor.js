@@ -16,6 +16,7 @@ const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
 const admin = require('./admin');
+const enviados = require('./enviar');
 const ajustes = require('./ajustes');
 const { deHex, canal } = require('../comun/cifrado');
 
@@ -65,10 +66,11 @@ fs.mkdirSync(ARCHIVOS, { recursive: true });
 // Ajustes de los chats de Mando: leer esos archivos sin pedir permiso (--add-dir pregunta si se confía en la carpeta) y anotar el uso.
 const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
-  permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`] },
+  permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`, `Bash(${enviados.ORDEN}:*)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
   hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, 'permiso.js').replace(/\\/g, '/')}"`, timeout: 15 }] }] },
 }));
+enviados.limpiar();
 for (const n of fs.readdirSync(ARCHIVOS)) {
   const r = path.join(ARCHIVOS, n);
   try { if (Date.now() - fs.statSync(r).mtimeMs > 30 * 864e5) fs.unlinkSync(r); } catch {}
@@ -115,7 +117,7 @@ function resumenSesiones(act) {
 }
 
 function crear({ cwd, args, titulo, sid, cols = 110, rows = 32, id = crypto.randomBytes(6).toString('hex') }) {
-  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...(admin.instalado() && !args.includes('--append-system-prompt') ? ['--append-system-prompt', admin.aviso()] : []), ...args];
+  if ((!args.length || args[0].startsWith('-')) && !args.includes('--settings')) args = ['--settings', PERMISOS, ...(args.includes('--append-system-prompt') ? [] : ['--append-system-prompt', [enviados.aviso(), admin.instalado() && admin.aviso()].filter(Boolean).join('\n\n')]), ...args];
   const p = pty.spawn(buscarClaude(), args, { name: 'xterm-256color', cols, rows, cwd, env: { ...entorno(), MANDO_ID: id } });
   const term = new Terminal({ cols, rows, scrollback: 3000, allowProposedApi: true });
   const ser = new SerializeAddon();
@@ -343,6 +345,7 @@ async function atender(cel, m) {
   if (m.id && !s) return cel.enviar({ t: 'fin', id: m.id });
   switch (m.t) {
     case 'archivo': return recibir(cel, m);
+    case 'bajar': return cel.enviar({ t: 'trozo', f: m.f, ...(await enviados.trozo(m.f, m.desde).catch((e) => ({ error: e.message }))) });
     case 'dir': return cel.enviar({ t: 'dir', ...(await listar(m.ruta)) });
     case 'sesiones': return cel.enviar({ t: 'sesiones', lista: resumenSesiones(await claude.activas()) });
     case 'abrir': return cel.enviar({ t: 'abierta', n: m.n, id: (await abrir(m)).id });
@@ -512,7 +515,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 6 }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 7 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));

@@ -1,0 +1,76 @@
+// Archivos que Claude manda al celular, con un Claude real en modo manual: node pc/prueba-enviar.js
+const assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
+const { WebSocket } = require('ws');
+const { deHex, canal } = require('../comun/cifrado');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mando-en-')), raiz = path.resolve(__dirname, '..', '..');
+const azar = (n) => crypto.randomBytes(n).toString('hex'), pRele = 20000 + crypto.randomInt(20000), puerto = pRele + 1;
+const c = { raiz, rele: `ws://127.0.0.1:${pRele}`, puerto, sala: azar(20), clave: azar(32), local: azar(32) };
+fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(c));
+const env = { ...process.env, MANDO_DIR: dir, MANDO_SIN_WT: '1' }, hijos = [];
+let registro = '', pantalla = '';
+const fin = (e) => { for (const h of hijos) h.kill(); console[e ? 'error' : 'log'](e ? `✗ ${e.message}\n${registro.slice(-800)}\n${pantalla.replace(/\x1b\[[^@-~]*[@-~]/g, '').slice(-2500)}` : '✓ todo'); process.exit(e ? 1 : 0); };
+setTimeout(() => fin(new Error('tardó demasiado')), 100e3);
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { const x = await f(); if (x) return x; if (Date.now() - t > ms) throw new Error('no pasó: ' + que); await pausa(50); } };
+
+(async () => {
+  // La orden, sola.
+  const manda = (rutas, e = { MANDO_ID: 'x' }) => spawnSync(process.execPath, [path.join(__dirname, 'pestana.js'), 'enviar', ...rutas], { env: { ...env, MANDO_ID: '', ...e }, encoding: 'utf8' });
+  const foto = path.join(dir, 'mi diagrama ñ (1).png'), gordo = path.join(dir, 'gordo.bin'), vacio = path.join(dir, 'vacio.txt');
+  // Un PNG de verdad con relleno al final, para que vaya en varias partes.
+  const datos = Buffer.concat([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64'), crypto.randomBytes(500000)]);
+  fs.writeFileSync(foto, datos); fs.writeFileSync(vacio, ''); fs.closeSync(fs.openSync(gordo, 'w')); fs.truncateSync(gordo, 50 * 1048576 + 1);
+  assert.equal(manda([foto], {}).status, 1, 'fuera de un chat');
+  for (const [r, re] of [[gordo, /máximo/], [vacio, /vacío/], [dir, /No es un archivo/], [foto + 'x', /No existe/]]) { const x = manda([r]); assert(x.status === 1 && re.test(x.stdout), x.stdout); }
+  assert(!fs.existsSync(path.join(dir, 'enviados')));
+  console.log('✓ rechaza lo que no se puede mandar');
+
+  hijos.push(spawn(process.execPath, [path.join(__dirname, '../rele/servidor.js')], { env: { ...process.env, PORT: pRele, HOST: '127.0.0.1', SALAS: c.sala }, stdio: 'ignore' }));
+  const srv = spawn(process.execPath, [path.join(__dirname, 'servidor.js')], { env });
+  hijos.push(srv);
+  srv.stdout.on('data', (d) => { registro += d; }); srv.stderr.on('data', (d) => { registro += d; });
+  await hasta(() => /conectado al relé/.test(registro), 'arranque');
+  const m = [], sal = crypto.randomBytes(16);
+  let k;
+  const ws = new WebSocket(`${c.rele}/cel/${c.sala}`);
+  const enviar = (o) => ws.send(k.cifrar(new Uint8Array(Buffer.from(JSON.stringify(o)))));
+  ws.on('message', (d, bin) => {
+    if (!bin) { if (String(d) === 'pc') ws.send(sal); return; }
+    if (!k) { k = canal(deHex(c.clave), new Uint8Array(sal), new Uint8Array(d), false); return enviar({ t: 'sesiones' }); }
+    m.push(JSON.parse(Buffer.from(k.descifrar(new Uint8Array(d))).toString()));
+  });
+  // Modo manual: así se ve que mandar no pide permiso.
+  const w = new WebSocket(`ws://127.0.0.1:${puerto}`, { headers: { 'x-mando': c.local } });
+  w.on('message', (x) => { const o = JSON.parse(x); pantalla += o.d || o.data || ''; });
+  w.on('open', () => w.send(JSON.stringify({ t: 'nueva', cwd: raiz, args: ['--permission-mode', 'default'], cols: 110, rows: 40 })));
+  const chat = () => m.findLast((x) => x.t === 'sesiones')?.lista[0];
+  await hasta(() => chat() && /❯/.test(pantalla), 'chat abierto');
+  await pausa(5000);
+  const { id } = chat();
+  enviar({ t: 'ver', id, cols: 46, rows: 40, pocos: true });
+  enviar({ t: 'texto', id, s: `Quiero ver esta imagen: ${foto.replace(/\\/g, '/')}` });
+  const llega = () => m.filter((x) => x.t === 'hist').flatMap((x) => x.m).find((x) => x.r === 'f');
+  const f = await hasta(() => { assert(chat().estado !== 'waiting', 'pidió permiso para mandar'); return llega(); }, 'archivo en la conversación', 60000);
+  assert.deepEqual([f.a.n, f.a.z, f.a.m, Object.keys(f.a).sort().join()], [path.basename(foto), datos.length, 'image/png', 'f,m,n,z']);
+  console.log('✓ Claude sabe mandarla sin explicarle, sin pedir permiso, y sale en la conversación');
+
+  fs.unlinkSync(foto); // la copia no depende del original
+  const partes = [];
+  for (let van = 0; van < f.a.z;) {
+    enviar({ t: 'bajar', f: f.a.f, desde: van });
+    const p = await hasta(() => m.find((x) => x.t === 'trozo' && x.desde === van), 'parte ' + van);
+    partes.push(Buffer.from(p.b64, 'base64')); van += partes.at(-1).length;
+  }
+  assert(partes.length === 3 && Buffer.concat(partes).equals(datos));
+  for (const o of [{ f: '../config.json', desde: 0 }, { f: 'f'.repeat(16), desde: 0 }, { f: f.a.f, desde: -1 }, { f: f.a.f, desde: 1e9 }, { desde: 0 }]) {
+    const n = m.length;
+    enviar({ t: 'bajar', ...o });
+    const x = await hasta(() => m.slice(n).find((y) => y.t === 'trozo'), 'rechazo');
+    assert(x.error && !x.b64, JSON.stringify(o));
+  }
+  console.log('✓ baja igual, por partes, y solo lo que Claude mandó');
+  enviar({ t: 'cerrar', id });
+  await hasta(() => m.some((x) => x.t === 'fin'), 'cierre');
+})().then(() => fin(), fin);

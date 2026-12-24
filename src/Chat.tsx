@@ -6,6 +6,7 @@ import { WebView } from 'react-native-webview';
 import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
 import { audioBase64, audiosDe, borrarGrabacion, guardarAudio } from './audios';
 import { viendoChat } from './avisos';
+import * as recibidos from './recibidos';
 import { con, type Sesion } from './conexion';
 import html from './consola/html';
 import { ESTADO } from './Explorador';
@@ -66,6 +67,15 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     const m = JSON.parse(raw);
     if (m.t === 'lista') { pasar({ t: 'modo', completa: completa || con.version < 2 }); if (letra !== 12) pasar({ t: 'letra', px: letra }); pasar({ t: 'audios', l: audiosDe(id) }); }
     else if (m.t === 'oir') { const b = await audioBase64(m.k); pasar(b ? { t: 'sonido', k: m.k, b } : { t: 'sonido', k: m.k, falla: true }); }
+    else if (m.t === 'f-imagen') recibidos.comoImagen(m.a).then((img) => pasar({ t: 'archivo', f: m.a.f, img }), () => pasar({ t: 'archivo', f: m.a.f, falla: true }));
+    else if (m.t === 'f-abrir' || m.t === 'f-guardar') {
+      const p = (x: number) => pasar({ t: 'archivo', f: m.a.f, p: x });
+      try {
+        await (m.t === 'f-abrir' ? recibidos.abrir : recibidos.guardar)(m.a, p);
+        if (m.t === 'f-guardar') aviso('Guardado en Descargas');
+      } catch (x) { aviso((x as Error).message); }
+      pasar({ t: 'archivo', f: m.a.f, p: null });
+    }
     else if (m.t === 'tam') {
       tam.current = { cols: m.cols, rows: m.rows };
       if (viendo.current) con.enviar({ t: 'tam', id, ...tam.current }); else ver();

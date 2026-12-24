@@ -1,8 +1,13 @@
 package app.mando.nativekit
 
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -24,6 +29,28 @@ class MandoModule : Module() {
     i.removeExtra("mandoChat")
     // Abierta desde las apps recientes, Android repite el toque viejo.
     return if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null else r
+  }
+
+  /** A la carpeta Descargas del celular. */
+  private fun guardar(f: File, nombre: String, tipo: String) {
+    if (Build.VERSION.SDK_INT < 29) {
+      f.copyTo(File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), nombre), overwrite = true)
+      return
+    }
+    val r = ctx.contentResolver
+    val v = ContentValues().apply {
+      put(MediaStore.Downloads.DISPLAY_NAME, nombre)
+      put(MediaStore.Downloads.MIME_TYPE, tipo)
+      put(MediaStore.Downloads.IS_PENDING, 1)
+    }
+    val u = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw IllegalStateException("No se pudo guardar")
+    try {
+      r.openOutputStream(u)!!.use { o -> f.inputStream().use { it.copyTo(o) } }
+      r.update(u, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+    } catch (e: Exception) {
+      r.delete(u, null, null)
+      throw e
+    }
   }
 
   override fun definition() = ModuleDefinition {
@@ -51,6 +78,12 @@ class MandoModule : Module() {
     Function("nombreArchivo") { uri: String ->
       ctx.contentResolver.query(Uri.parse(uri), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     }
+    /** Lo abre la app que corresponda (fotos, reproductor…); false si no hay ninguna. */
+    Function("verArchivo") { uri: String, tipo: String ->
+      val i = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(uri), tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      try { ctx.startActivity(i); true } catch (_: ActivityNotFoundException) { false }
+    }
+    AsyncFunction("guardarArchivo") { uri: String, nombre: String, tipo: String -> guardar(File(Uri.parse(uri).path!!), nombre, tipo) }
     Function("vigilar") { url: String, clave: String, lista: String -> Avisos.empezar(ctx, url, clave, lista) }
     Function("viendo") { id: String ->
       Avisos.viendo = id
