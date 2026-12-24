@@ -227,7 +227,7 @@ class Avisos : Service() {
         avisar(id, if (b == null) "La conversación se cerró" else if (b.cierre.isNotEmpty()) "Claude te pregunta" else "Claude terminó", s, b?.resumen ?: "", b != null, acciones)
       }
     }
-    val clave = { l: Map<String, Sesion> -> activos(l).map { listOf(it.key, it.value.titulo, it.value.estado, it.value.responde) } }
+    val clave = { l: Map<String, Sesion> -> activos(l).map { it.key to it.value.titulo } }
     if (clave(ahora) != clave(antes) && activos(ahora).isNotEmpty())
       getSystemService(NotificationManager::class.java).notify(FIJA, fija(ahora))
     antes = ahora
@@ -236,15 +236,11 @@ class Avisos : Service() {
 
   private fun activos(l: Map<String, Sesion>) = l.entries.filter { it.value.estado == "busy" }.ifEmpty { l.entries.filter { it.value.estado == "waiting" } }
 
-  /** La fija: al tocarla abre el chat que está trabajando; si son varios, la app. */
+  /** La fija: al tocarla vuelve a la app donde se dejó, sin llevar a ningún chat, y no se contesta (pueden trabajar varios a la vez). */
   private fun fija(l: Map<String, Sesion>): Notification {
     val a = activos(l)
     val n = armar("trabajando", if (a.size > 1) "Claude está trabajando en ${a.size} chats" else "Claude está trabajando", "Te aviso cuando termine").setOngoing(true)
-    a.singleOrNull()?.let { (id, s) -> 
-      n.setSubText(s.titulo).setContentIntent(alChat(FIJA, id, s))
-      // Lo que se escriba mientras trabaja, Claude lo lee enseguida.
-      if (s.responde && s.estado == "busy") n.addAction(accionResponder(id, s, FIJA))
-    }
+    a.singleOrNull()?.let { n.setSubText(it.value.titulo) }
     return n.build()
   }
 
@@ -271,22 +267,22 @@ class Avisos : Service() {
   // ---------- Contestar desde la notificación ----------
 
   /** Lleva todo lo necesario para conectarse, porque al tocarla el servicio ya puede estar cerrado. */
-  private fun alContestar(id: String, s: Sesion, v: String, codigo: Int): PendingIntent {
+  private fun alContestar(id: String, s: Sesion, v: String): PendingIntent {
     val lista = JSONArray().put(s.datos)
     val n = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     val i = Intent(this, Avisos::class.java).setAction("$v:$id").putExtra("url", url).putExtra("clave", clave.joinToString("") { "%02x".format(it) })
       .putExtra("lista", lista.toString()).putExtra("id", id).putExtra("v", v).putExtra("n", n)
     // Android escribe el texto en el Intent: solo ese puede ser modificable.
     val cambia = if (v != "texto") PendingIntent.FLAG_IMMUTABLE else if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-    return PendingIntent.getForegroundService(this, codigo, i, cambia or PendingIntent.FLAG_UPDATE_CURRENT)
+    return PendingIntent.getForegroundService(this, 0, i, cambia or PendingIntent.FLAG_UPDATE_CURRENT)
   }
 
   /** Con el celular bloqueado, Android pide desbloquearlo antes de contestar. */
   private fun accion(id: String, s: Sesion, rotulo: String, v: String): NotificationCompat.Action =
-    NotificationCompat.Action.Builder(0, rotulo, alContestar(id, s, v, 0)).setAuthenticationRequired(true).build()
+    NotificationCompat.Action.Builder(0, rotulo, alContestar(id, s, v)).setAuthenticationRequired(true).build()
 
-  private fun accionResponder(id: String, s: Sesion, codigo: Int = 0): NotificationCompat.Action =
-    NotificationCompat.Action.Builder(0, "Responder", alContestar(id, s, "texto", codigo)).setAuthenticationRequired(true)
+  private fun accionResponder(id: String, s: Sesion): NotificationCompat.Action =
+    NotificationCompat.Action.Builder(0, "Responder", alContestar(id, s, "texto")).setAuthenticationRequired(true)
       .addRemoteInput(RemoteInput.Builder("texto").setLabel(if (s.opciones.isEmpty() || s.sino) "Mensaje para Claude" else "Número de la opción, u otra respuesta").build()).build()
 
   private fun siONo(id: String, s: Sesion) = listOf(accion(id, s, "Sí", "si"), accion(id, s, "No", "no"))
