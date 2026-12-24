@@ -11,6 +11,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 const cfg = require('./config');
 const claude = require('./claude');
 const { Historial, VIEJO, resultado } = require('./historial');
+const pregunta = require('./pregunta');
 const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
@@ -169,16 +170,17 @@ function pantalla(s, vistas) {
   });
 }
 
-/** ¿Hay un cuadro abierto en la pantalla (permiso o pregunta)? */
-function cuadroAbierto(s) {
+/** Los renglones a la vista. */
+function renglones(s) {
   volcar(s);
   return new Promise((listo) => s.term.write('', () => {
-    const b = s.term.buffer.active;
-    let t = '';
-    for (let i = Math.max(0, b.length - s.rows); i < b.length; i++) t += (b.getLine(i)?.translateToString(true) || '') + '\n';
-    listo(/esc to cancel|❯ 1\. /i.test(t));
+    const b = s.term.buffer.active, r = [];
+    for (let i = Math.max(0, b.length - s.rows); i < b.length; i++) r.push(b.getLine(i)?.translateToString(true) || '');
+    listo(r);
   }));
 }
+/** ¿Hay un cuadro abierto en la pantalla (permiso o pregunta)? */
+const cuadroAbierto = async (s) => /esc to cancel|❯ 1\. /i.test((await renglones(s)).join('\n'));
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -195,6 +197,11 @@ async function mandarTexto(s, txt, ya) {
   // Si el cuadro salió justo mientras se escribía, el texto quedó abajo en la caja: se envía cuando se cierre.
   while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
   if (sesiones.has(s.id)) s.p.write(ya ? '\x18\x13' : '\r'); // Ctrl+X Ctrl+S: Claude lo lee enseguida
+}
+
+/** En orden: uno que espera a que se cierre un cuadro no lo adelanta el siguiente. */
+function encolar(s, txt, ya = true) {
+  s.envios = (s.envios || Promise.resolve()).then(() => mandarTexto(s, txt, ya)).catch(() => {});
 }
 
 /** La consola tiene un solo tamaño: el de la pestaña del PC. El celular solo lo pone si no hay pestaña; si la hay, reacomoda el texto él mismo. */
@@ -352,10 +359,8 @@ async function atender(cel, m) {
       if (typeof m.s !== 'string') return;
       tecla = Date.now();
       if (cel.s === s) usar(s, cel);
-      // Sin «ya» es respuesta a un cuadro: va enseguida. Con «ya», en orden (uno que espera a que se cierre un cuadro no lo adelanta el siguiente).
-      if (!m.ya) return void mandarTexto(s, m.s, false);
-      s.envios = (s.envios || Promise.resolve()).then(() => mandarTexto(s, m.s, true)).catch(() => {});
-      return;
+      // Sin «ya» es respuesta a un cuadro: va enseguida.
+      return m.ya ? encolar(s, m.s) : void mandarTexto(s, m.s, false);
     }
     case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
     case 'admin-instalar': return admin.ventana();
@@ -368,17 +373,52 @@ async function atender(cel, m) {
 /** Solo a los celulares con una app que sabe de permisos de administrador. */
 const difundir = (o) => { for (const c of celulares) if (c.admin) c.enviar(o); };
 
+const respondidas = new Set(); // respuestas ya recibidas: si se corta la conexión, el celular las repite
+/** Respuesta desde una notificación: un mensaje para el chat (s), o sí/no (v) a la pregunta p. */
+async function responder(c, m) {
+  if (typeof m.n !== 'string') return;
+  const listo = (error) => c.enviar(JSON.stringify({ n: m.n, error }));
+  if (respondidas.has(m.n)) return listo();
+  const s = sesiones.get(m.id);
+  if (!s) return listo('la conversación ya se cerró');
+  respondidas.add(m.n);
+  tecla = Date.now();
+  const txt = typeof m.s === 'string' ? m.s.trim() : '';
+  if (txt && !m.p) encolar(s, txt, !txt.startsWith('/'));
+  else {
+    // Solo si en la pantalla sigue esa misma pregunta: nunca se contesta otra.
+    const q = admin.espera(s.id) ? null : pregunta.leer(await renglones(s));
+    // Lo escrito puede ser el número o el nombre de una opción; si no, va como respuesta propia.
+    const op = q && (txt ? q.opciones.find((o) => o.n === txt || o.s.toLowerCase() === txt.toLowerCase())?.n : { si: q.si, no: q.no }[m.v]);
+    if (!q || q.id !== m.p || !(op || (txt && q.otra))) { respondidas.delete(m.n); return listo('esa pregunta ya no está abierta'); }
+    s.p.write(op || q.otra);
+    if (!op) { await pausa(300); await mandarTexto(s, txt, false); }
+  }
+  if (m.v !== 'no') s.mandado = Date.now();
+  listo();
+  avisarCambio();
+}
+
 /** Lo que recibe el servicio de avisos de cada chat; al terminar va con un resumen corto del resultado. */
 async function paraAviso({ id, sid, titulo, ruta, estado }) {
   if (estado === 'shell') estado = 'busy'; // con algo en segundo plano aún no terminó
   const s = sesiones.get(id), ya = Date.now();
   if (!s) return { id, titulo, ruta, estado };
+  const base = { id, titulo, ruta, responde: true };
+  // Recién contestado desde la notificación, Claude tarda un momento en ponerse a trabajar.
+  if (estado === 'busy') s.mandado = 0;
+  else if (estado === 'idle' && ya - s.mandado < 5000) estado = 'busy';
   if (estado === 'busy') s.trabajo = ya;
-  if (estado !== 'idle') { s.quieto = 0; return { id, titulo, ruta, estado }; }
+  if (estado === 'waiting') {
+    s.quieto = 0;
+    const q = admin.espera(id) ? null : pregunta.leer(await renglones(s));
+    return { ...base, estado, pregunta: q ? { id: q.id, texto: q.texto, sino: !!q.si, otra: !!q.otra, opciones: q.opciones.map((o) => o.s) } : undefined };
+  }
+  if (estado !== 'idle') { s.quieto = 0; return { ...base, estado }; }
   // Recién terminó: se espera un momento a que Claude Code guarde su última respuesta.
   if (!s.quieto) s.quieto = ya - s.trabajo < 5000 ? ya : 1;
-  if (ya - s.quieto < 600) { setTimeout(avisarCambio, 400); return { id, titulo, ruta, estado: 'busy' }; }
-  return { id, titulo, ruta, estado, resumen: sid ? await resultado(s, sid).catch(() => '') : '' };
+  if (ya - s.quieto < 600) { setTimeout(avisarCambio, 400); return { ...base, estado: 'busy' }; }
+  return { ...base, estado, resumen: '', ...(sid && await resultado(s, sid).catch(() => ({}))) };
 }
 
 let cambio;
@@ -421,13 +461,17 @@ function conectar() {
     const mandar = (u8) => { const cab = Buffer.alloc(4); cab.writeUInt32BE(id); if (ws.readyState === 1) ws.send(Buffer.concat([cab, u8])); };
     let c = cels.get(id);
     if (!c) {
-      // 17 bytes: el servicio de avisos. Solo recibe, cifrado con AES-GCM; sin la clave no lee nada.
+      // 17 bytes: el servicio de avisos, cifrado con AES-GCM; sin la clave no lee ni contesta nada.
       if (cuerpo.length === 17) {
         const sal = crypto.randomBytes(16);
         const llave = crypto.createHash('sha512').update(Buffer.concat([Buffer.from('mando-avisos\0'), Buffer.from(conf.clave, 'hex'), cuerpo, sal])).digest().subarray(0, 32);
         c = { aviso: true, enviar: (txt) => {
           const iv = crypto.randomBytes(12), x = crypto.createCipheriv('aes-256-gcm', llave, iv);
           mandar(Buffer.concat([iv, x.update(txt, 'utf8'), x.final(), x.getAuthTag()]));
+        }, leer: (b) => {
+          // La marca «cel» impide que el relé devuelva como respuesta algo que mandó este PC.
+          const x = crypto.createDecipheriv('aes-256-gcm', llave, b.subarray(0, 12), { authTagLength: 16 }).setAAD(Buffer.from('cel')).setAuthTag(b.subarray(-16));
+          return JSON.parse(x.update(b.subarray(12, -16), undefined, 'utf8') + x.final('utf8'));
         } };
         cels.set(id, c);
         avisados.add(c);
@@ -441,7 +485,11 @@ function conectar() {
       cels.set(id, c);
       return mandar(sal);
     }
-    if (c.aviso) return;
+    if (c.aviso) {
+      let r;
+      try { r = c.leer(cuerpo); } catch { return log('respuesta de aviso rechazada'); }
+      return void responder(c, r).catch((e) => log('respuesta de aviso:', e.message));
+    }
     let m;
     try { m = JSON.parse(Buffer.from(c.k.descifrar(cuerpo)).toString('utf8')); } catch {
       log('celular rechazado: clave incorrecta');

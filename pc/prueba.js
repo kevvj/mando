@@ -22,7 +22,7 @@ const arrancarPc = () => hijos.push(spawn(process.execPath, [path.join(__dirname
 const fallo = (e) => { console.error('✗', e.message); for (const h of hijos) h.kill(); process.exit(1); };
 const vigilar = (h, n) => h.on('exit', (c) => fallo(new Error(`${n} se cerró solo (${c})`)));
 vigilar(hijos[0], 'el relé');
-setTimeout(() => fallo(new Error('la prueba tardó demasiado')), 150000);
+setTimeout(() => fallo(new Error('la prueba tardó demasiado')), 280000);
 
 /** Cola de mensajes con espera por condición. */
 const buzon = () => {
@@ -122,8 +122,15 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
     if (!llave) { llave = crypto.createHash('sha512').update(Buffer.concat([Buffer.from('mando-avisos\0'), Buffer.from(c.clave, 'hex'), mia, x])).digest().subarray(0, 32); return; }
     const y = crypto.createDecipheriv('aes-256-gcm', llave, x.subarray(0, 12));
     y.setAuthTag(x.subarray(-16));
-    av.meter({ lista: JSON.parse(y.update(x.subarray(12, -16), undefined, 'utf8') + y.final('utf8')) });
+    const o = JSON.parse(y.update(x.subarray(12, -16), undefined, 'utf8') + y.final('utf8'));
+    av.meter(Array.isArray(o) ? { lista: o } : { ack: o });
   });
+  const contesta = async (o, marca = 'cel') => {
+    const n = o.n || crypto.randomBytes(8).toString('hex'), iv = crypto.randomBytes(12), y = crypto.createCipheriv('aes-256-gcm', llave, iv).setAAD(Buffer.from(marca));
+    const desde = av.m.length;
+    wa.send(Buffer.concat([iv, y.update(JSON.stringify({ id, ...o, n })), y.final(), y.getAuthTag()]));
+    return marca === 'cel' && { n, ...(await av.espera((x) => x.ack?.n === n && av.m.indexOf(x) >= desde, 'confirmación')).ack };
+  };
   await av.espera((x) => x.lista?.some((s) => s.id === id), 'lista para avisos');
   const u = await cel.espera((x) => x.t === 'uso' && x.cinco, 'uso del plan');
   assert(u.cinco.used_percentage >= 0 && u.cinco.resets_at > 1e9);
@@ -141,6 +148,45 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   assert.equal(fin.ruta, '');
   assert(fin.resumen && fin.resumen.length <= 80, 'el aviso no trae resumen: ' + JSON.stringify(fin));
   console.log('✓ el aviso trae el resultado:', fin.resumen);
+  // Contestar desde la notificación.
+  assert(fin.responde, 'el aviso no dice que se puede responder');
+  const dichos = (re, r = 'u') => charla().filter((x) => x.r === r && re.test(x.s)).length;
+  await contesta({ s: 'Responde solo: intruso' }, 'otra');
+  let ini = av.m.length;
+  const r1 = await contesta({ s: 'Responde solo: guayaba' });
+  assert(!r1.error, r1.error);
+  await contesta({ n: r1.n, s: 'Responde solo: guayaba' }); // repetida: no se manda dos veces
+  await av.espera((x) => av.m.indexOf(x) >= ini && /guayaba/i.test(x.lista?.find((s) => s.id === id)?.resumen || ''), 'resultado de lo respondido', 60000);
+  const tras = av.m.slice(ini).filter((x) => x.lista).map(est);
+  assert(tras.lastIndexOf('busy') < tras.indexOf('idle') || tras[0] === 'idle' && !tras.slice(1, tras.lastIndexOf('busy')).includes('idle'), 'avisó antes de tiempo: ' + tras.join(' '));
+  assert.equal(dichos(/guayaba/), 1); assert.equal(dichos(/intruso/), 0);
+  console.log('✓ se responde desde la notificación, una sola vez');
+  const abierta = async (txt) => {
+    const d = av.m.length;
+    cel.enviar({ t: 'texto', id, s: txt });
+    return (await av.espera((x) => av.m.indexOf(x) >= d && x.lista?.find((s) => s.id === id)?.pregunta, 'pregunta de sí o no', 60000)).lista.find((s) => s.id === id).pregunta;
+  };
+  const q = await abierta('Usa AskUserQuestion con una sola pregunta: "¿Pinto la casa?" y opciones "Sí" y "No". Al contestarte, di solo: PINTADA o QUEDA.');
+  assert(/Pinto la casa/.test(q.texto), q.texto);
+  assert((await contesta({ p: 'otra', v: 'si' })).error, 'contestó una pregunta que no era');
+  assert(!(await contesta({ p: q.id, v: 'no' })).error);
+  if (!dichos(/QUEDA/, 'a')) await cel.espera(() => dichos(/QUEDA/, 'a'), 'respuesta al no', 60000);
+  assert((await contesta({ p: q.id, v: 'si' })).error, 'contestó una pregunta cerrada');
+  console.log('✓ sí o no desde la notificación:', JSON.stringify(q.texto));
+  const col = async (letra, resp, busca) => {
+    const q = await abierta(`Usa AskUserQuestion con una sola pregunta: "¿Color ${letra}?" y opciones "Rojo" y "Azul". Al contestarte, di solo: ELEGIDO-${letra}- y lo que contesté.`);
+    assert(!q.sino && q.otra && q.opciones.join() === 'Rojo,Azul', JSON.stringify(q));
+    const r = await contesta({ p: q.id, s: resp }); assert(!r.error, r.error);
+    if (!dichos(busca, 'a')) await cel.espera(() => dichos(busca, 'a'), 'respuesta con ' + resp, 60000);
+  };
+  await col('A', 'azul', /ELEGIDO-A-\s*azul/i);
+  await col('B', 'verde limón', /ELEGIDO-B-\s*verde lim/i);
+  console.log('✓ opciones: por su nombre o escribiendo otra cosa');
+  ini = av.m.length;
+  await contesta({ s: 'Sin herramientas, responde solo: Listo. ¿Lo publico?' });
+  const pq = (await av.espera((x) => av.m.indexOf(x) >= ini && x.lista?.find((s) => s.id === id)?.cierre, 'pregunta al terminar', 60000)).lista.find((s) => s.id === id);
+  assert.deepEqual([pq.cierre, pq.resumen], ['sino', '¿Lo publico?']);
+  console.log('✓ si termina preguntando, el aviso trae la pregunta');
   cel.enviar({ t: 'texto', id, s: 'Sin herramientas: escribe un cuento de 1500 palabras sobre un faro.' });
   await new Promise((r) => setTimeout(r, 5000));
   cel.enviar({ t: 'texto', id, s: 'Responde solo\nla palabra: mango', ya: true });

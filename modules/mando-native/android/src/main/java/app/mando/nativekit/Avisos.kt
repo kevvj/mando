@@ -1,6 +1,7 @@
 package app.mando.nativekit
 
 import android.app.ActivityManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,6 +15,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
@@ -28,12 +30,15 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONArray
+import org.json.JSONObject
 
-/** Vive solo mientras Claude trabaja: escucha al PC por el relé y avisa cuando termina o necesita algo. */
+/** Vive solo mientras Claude trabaja: escucha al PC por el relé, avisa cuando termina o necesita algo y manda lo que se conteste ahí mismo. */
 class Avisos : Service() {
   companion object {
     private const val FIJA = 4701
     private const val MAX_MS = 5 * 60 * 60_000L
+    private const val ENVIAR_MS = 60_000L
+    private const val SIN_CONEXION = "sin conexión con el PC"
     @Volatile private var vivo = false
     /** Chat que está en pantalla: de ese no hace falta avisar. */
     @Volatile var viendo = ""
@@ -48,7 +53,28 @@ class Avisos : Service() {
     }
   }
 
-  private class Sesion(val titulo: String, val estado: String, val resumen: String, val ruta: String)
+  /** Un chat tal como lo manda el PC. */
+  private class Sesion(val datos: JSONObject) {
+    val titulo: String = datos.getString("titulo")
+    val estado: String = datos.getString("estado")
+    val resumen: String = datos.optString("resumen")
+    val ruta: String = datos.optString("ruta")
+    /** El PC sabe recibir respuestas. */
+    val responde = datos.optBoolean("responde")
+    /** Terminó preguntando algo: «sino» o «abierta». */
+    val cierre: String = datos.optString("cierre")
+    private val q = datos.optJSONObject("pregunta")
+    /** La pregunta abierta en pantalla (vacía si es algo más complejo). */
+    val pregunta: String = q?.optString("id") ?: ""
+    val texto: String = q?.optString("texto") ?: ""
+    val sino = q?.optBoolean("sino") ?: false
+    /** Se le puede escribir una respuesta propia. */
+    val otra = q?.optBoolean("otra") ?: false
+    val opciones: List<String> = q?.optJSONArray("opciones")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+  }
+
+  /** Una respuesta sin confirmar por el PC. */
+  private class Envio(val id: String, val s: Sesion, val datos: String, val dicho: String)
 
   private val mano = Handler(Looper.getMainLooper())
   private val http = OkHttpClient.Builder().pingInterval(50, TimeUnit.SECONDS).build()
@@ -58,6 +84,12 @@ class Avisos : Service() {
   private var clave = ByteArray(0)
   private var antes = mapOf<String, Sesion>()
   private var espera = 1000L
+  private var llaveLista: SecretKeySpec? = null
+  private val envios = linkedMapOf<String, Envio>()
+  /** Chats avisados sin botones: si la pregunta se reconoce un momento después, se le ponen sin volver a sonar. */
+  private val sinBotones = mutableSetOf<String>()
+  /** Tras confirmar una respuesta, se espera a que Claude empiece a trabajar. */
+  private var hasta = 0L
 
   override fun onBind(i: Intent?): IBinder? = null
 
@@ -65,13 +97,19 @@ class Avisos : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("trabajando", "Claude trabajando", NotificationManager.IMPORTANCE_LOW))
     nm.createNotificationChannel(NotificationChannel("avisos", "Claude terminó o te necesita", NotificationManager.IMPORTANCE_HIGH))
-    val n = armar("trabajando", "Claude está trabajando", "Te aviso cuando termine").setOngoing(true).build()
+    val n = fija(if (vivo) antes else i?.getStringExtra("lista")?.let { leer(it) } ?: emptyMap())
     if (Build.VERSION.SDK_INT >= 29) startForeground(FIJA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(FIJA, n)
     if (i == null) {
       stopSelf()
       return START_NOT_STICKY
     }
-    if (vivo) return START_REDELIVER_INTENT
+    if (!vivo) arrancar(i)
+    // Si Android lo relanza después de matarlo, esa respuesta ya es vieja: no se repite.
+    if (i.hasExtra("n") && flags and START_FLAG_REDELIVERY == 0) responder(i)
+    return START_REDELIVER_INTENT
+  }
+
+  private fun arrancar(i: Intent) {
     vivo = true
     url = i.getStringExtra("url")!!
     clave = i.getStringExtra("clave")!!.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -79,7 +117,6 @@ class Avisos : Service() {
     despierto = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mando:avisos").apply { acquire(MAX_MS) }
     mano.postDelayed({ stopSelf() }, MAX_MS)
     conectar()
-    return START_REDELIVER_INTENT
   }
 
   // Android limita las horas de este tipo de servicio.
@@ -99,7 +136,7 @@ class Avisos : Service() {
 
   private fun leer(txt: String): Map<String, Sesion> {
     val a = JSONArray(txt)
-    return (0 until a.length()).associate { k -> a.getJSONObject(k).let { it.getString("id") to Sesion(it.getString("titulo"), it.getString("estado"), it.optString("resumen"), it.optString("ruta")) } }
+    return (0 until a.length()).associate { k -> a.getJSONObject(k).let { it.getString("id") to Sesion(it) } }
   }
 
   private fun conectar() {
@@ -108,6 +145,7 @@ class Avisos : Service() {
     ws = http.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
       override fun onMessage(webSocket: WebSocket, text: String) {
         llave = null
+        mano.post { if (webSocket === ws) llaveLista = null }
         if (text != "pc") return
         mia = ByteArray(17).also { SecureRandom().nextBytes(it) }
         webSocket.send(mia.toByteString())
@@ -119,13 +157,26 @@ class Avisos : Service() {
         if (k == null) {
           if (b.size != 16) return
           val h = MessageDigest.getInstance("SHA-512").digest("mando-avisos".toByteArray() + 0.toByte() + clave + mia + b)
-          llave = SecretKeySpec(h.copyOf(32), "AES")
+          val nueva = SecretKeySpec(h.copyOf(32), "AES")
+          llave = nueva
+          mano.post {
+            if (webSocket === ws) {
+              llaveLista = nueva
+              envios.values.forEach { mandar(it) }
+            }
+          }
           return
         }
         try {
           val c = Cipher.getInstance("AES/GCM/NoPadding")
           c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, b, 0, 12))
-          val ahora = leer(String(c.doFinal(b, 12, b.size - 12), Charsets.UTF_8))
+          val txt = String(c.doFinal(b, 12, b.size - 12), Charsets.UTF_8)
+          if (txt.startsWith("{")) {
+            val o = JSONObject(txt)
+            mano.post { confirmar(o.getString("n"), o.optString("error")) }
+            return
+          }
+          val ahora = leer(txt)
           mano.post {
             if (webSocket === ws) {
               espera = 1000
@@ -150,6 +201,7 @@ class Avisos : Service() {
     mano.post {
       if (cual !== ws) return@post
       ws = null
+      llaveLista = null
       mano.postDelayed({ conectar() }, espera)
       espera = minOf(espera * 2, 60_000L)
     }
@@ -158,24 +210,148 @@ class Avisos : Service() {
   private fun comparar(ahora: Map<String, Sesion>) {
     for ((id, a) in antes) {
       val b = ahora[id]
-      if (b?.estado == "waiting" && a.estado != "waiting") avisar(id, "Claude te necesita", b)
-      else if (a.estado == "busy" && b?.estado != "busy") avisar(id, if (b == null) "La conversación se cerró" else "Claude terminó", b ?: a, b?.resumen ?: "", b != null)
+      if (b?.estado == "waiting") {
+        // Otra pregunta seguida también se avisa.
+        if (a.estado != "waiting" || (a.pregunta.isNotEmpty() && b.pregunta.isNotEmpty() && a.pregunta != b.pregunta)) necesita(id, b)
+        else if (b.pregunta.isNotEmpty() && id in sinBotones) necesita(id, b, true)
+        continue
+      }
+      // Ya se contestó: sus botones no sirven.
+      if (a.estado == "waiting") {
+        sinBotones.remove(id)
+        if (envios.values.none { it.id == id }) getSystemService(NotificationManager::class.java).cancel(id, 1)
+      }
+      if (a.estado == "busy" && b?.estado != "busy") {
+        val s = b ?: a
+        val acciones = if (b == null) emptyList() else alTerminar(id, b)
+        avisar(id, if (b == null) "La conversación se cerró" else if (b.cierre.isNotEmpty()) "Claude te pregunta" else "Claude terminó", s, b?.resumen ?: "", b != null, acciones)
+      }
     }
+    val clave = { l: Map<String, Sesion> -> activos(l).map { listOf(it.key, it.value.titulo, it.value.estado, it.value.responde) } }
+    if (clave(ahora) != clave(antes) && activos(ahora).isNotEmpty())
+      getSystemService(NotificationManager::class.java).notify(FIJA, fija(ahora))
     antes = ahora
-    if (ahora.values.none { it.estado == "busy" || it.estado == "waiting" }) stopSelf()
+    quizasParar()
   }
 
-  private fun avisar(id: String, titulo: String, s: Sesion, resumen: String = "", abierto: Boolean = true) {
+  private fun activos(l: Map<String, Sesion>) = l.entries.filter { it.value.estado == "busy" }.ifEmpty { l.entries.filter { it.value.estado == "waiting" } }
+
+  /** La fija: al tocarla abre el chat que está trabajando; si son varios, la app. */
+  private fun fija(l: Map<String, Sesion>): Notification {
+    val a = activos(l)
+    val n = armar("trabajando", if (a.size > 1) "Claude está trabajando en ${a.size} chats" else "Claude está trabajando", "Te aviso cuando termine").setOngoing(true)
+    a.singleOrNull()?.let { (id, s) -> 
+      n.setSubText(s.titulo).setContentIntent(alChat(FIJA, id, s))
+      // Lo que se escriba mientras trabaja, Claude lo lee enseguida.
+      if (s.responde && s.estado == "busy") n.addAction(accionResponder(id, s, FIJA))
+    }
+    return n.build()
+  }
+
+  private fun quizasParar() {
+    if (envios.isEmpty() && System.currentTimeMillis() >= hasta && antes.values.none { it.estado == "busy" || it.estado == "waiting" }) stopSelf()
+  }
+
+  private fun necesita(id: String, s: Sesion, callada: Boolean = false) {
+    if (s.pregunta.isEmpty()) sinBotones.add(id) else sinBotones.remove(id)
+    avisar(id, "Claude te necesita", s, s.texto, true, aLaPregunta(id, s), callada)
+  }
+
+  private fun avisar(id: String, titulo: String, s: Sesion, resumen: String = "", abierto: Boolean = true, acciones: List<NotificationCompat.Action> = emptyList(), callada: Boolean = false) {
     // Con ese chat a la vista ya se está viendo.
     val p = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
     if (p.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && viendo == id) return
-    val n = armar("avisos", titulo, resumen.ifEmpty { s.titulo }).setAutoCancel(true).setContentIntent(tocar(id.hashCode()) {
-      // Al tocarla se abre ese chat; si se cerró, su carpeta.
-      it.putExtra("mandoRuta", s.ruta).putExtra("mandoTitulo", s.titulo).putExtra("mandoChat", if (abierto) id else "")
-    })
+    val n = armar("avisos", titulo, resumen.ifEmpty { s.titulo }).setAutoCancel(true).setSilent(callada).setContentIntent(alChat(id.hashCode(), if (abierto) id else "", s))
     // Con resumen, el nombre del chat pasa al encabezado; al desplegarla se lee completo.
     if (resumen.isNotEmpty()) n.setSubText(s.titulo).setStyle(NotificationCompat.BigTextStyle().bigText(resumen))
+    acciones.forEach { n.addAction(it) }
     getSystemService(NotificationManager::class.java).notify(id, 1, n.build())
+  }
+
+  // ---------- Contestar desde la notificación ----------
+
+  /** Lleva todo lo necesario para conectarse, porque al tocarla el servicio ya puede estar cerrado. */
+  private fun alContestar(id: String, s: Sesion, v: String, codigo: Int): PendingIntent {
+    val lista = JSONArray().put(s.datos)
+    val n = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    val i = Intent(this, Avisos::class.java).setAction("$v:$id").putExtra("url", url).putExtra("clave", clave.joinToString("") { "%02x".format(it) })
+      .putExtra("lista", lista.toString()).putExtra("id", id).putExtra("v", v).putExtra("n", n)
+    // Android escribe el texto en el Intent: solo ese puede ser modificable.
+    val cambia = if (v != "texto") PendingIntent.FLAG_IMMUTABLE else if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+    return PendingIntent.getForegroundService(this, codigo, i, cambia or PendingIntent.FLAG_UPDATE_CURRENT)
+  }
+
+  /** Con el celular bloqueado, Android pide desbloquearlo antes de contestar. */
+  private fun accion(id: String, s: Sesion, rotulo: String, v: String): NotificationCompat.Action =
+    NotificationCompat.Action.Builder(0, rotulo, alContestar(id, s, v, 0)).setAuthenticationRequired(true).build()
+
+  private fun accionResponder(id: String, s: Sesion, codigo: Int = 0): NotificationCompat.Action =
+    NotificationCompat.Action.Builder(0, "Responder", alContestar(id, s, "texto", codigo)).setAuthenticationRequired(true)
+      .addRemoteInput(RemoteInput.Builder("texto").setLabel(if (s.opciones.isEmpty() || s.sino) "Mensaje para Claude" else "Número de la opción, u otra respuesta").build()).build()
+
+  private fun siONo(id: String, s: Sesion) = listOf(accion(id, s, "Sí", "si"), accion(id, s, "No", "no"))
+
+  /** Botones para la pregunta que está en pantalla; ninguno si es algo más complejo. */
+  private fun aLaPregunta(id: String, s: Sesion): List<NotificationCompat.Action> =
+    (if (s.sino) siONo(id, s) else emptyList()) + (if (s.otra || (s.opciones.isNotEmpty() && !s.sino)) listOf(accionResponder(id, s)) else emptyList())
+
+  private fun alTerminar(id: String, s: Sesion): List<NotificationCompat.Action> =
+    if (!s.responde) emptyList() else (if (s.cierre == "sino") siONo(id, s) else emptyList()) + accionResponder(id, s)
+
+  private fun responder(i: Intent) {
+    val id = i.getStringExtra("id")!!
+    val n = i.getStringExtra("n")!!
+    val v = i.getStringExtra("v")!!
+    val s = leer(i.getStringExtra("lista")!!)[id]!!
+    val datos = JSONObject().put("n", n).put("id", id)
+    val dicho: String
+    if (v == "texto") {
+      dicho = RemoteInput.getResultsFromIntent(i)?.getCharSequence("texto")?.toString()?.trim() ?: ""
+      if (dicho.isEmpty()) return quizasParar()
+      datos.put("s", dicho)
+    } else {
+      dicho = if (v == "si") "Sí" else "No"
+      // Sin cuadro en pantalla (terminó preguntando), se le escribe.
+      if (s.pregunta.isEmpty()) datos.put("s", dicho) else datos.put("v", v)
+    }
+    if (s.pregunta.isNotEmpty()) datos.put("p", s.pregunta)
+    val e = Envio(id, s, datos.toString(), dicho)
+    envios[n] = e
+    estado(e, "Enviando…", ENVIAR_MS + 10_000)
+    mandar(e)
+    mano.postDelayed({ confirmar(n, SIN_CONEXION) }, ENVIAR_MS)
+  }
+
+  /** Si no hay conexión todavía, sale apenas la haya. */
+  private fun mandar(e: Envio) {
+    val k = llaveLista ?: return
+    val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+    val c = Cipher.getInstance("AES/GCM/NoPadding")
+    c.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, iv))
+    c.updateAAD("cel".toByteArray())
+    ws?.send((iv + c.doFinal(e.datos.toByteArray())).toByteString())
+  }
+
+  private fun confirmar(n: String, error: String) {
+    val e = envios.remove(n) ?: return
+    // Si mientras tanto Claude ya preguntó otra cosa, ese aviso se queda.
+    val otra = antes[e.id]?.let { it.estado == "waiting" && it.pregunta != e.s.pregunta } == true
+    if (error.isEmpty()) {
+      hasta = System.currentTimeMillis() + 6000
+      mano.postDelayed({ quizasParar() }, 6500)
+      if (!otra) estado(e, "Enviado", 3000)
+      return
+    }
+    // Lo escrito no se pierde: queda a la vista y se puede volver a intentar.
+    val acciones = if (e.s.pregunta.isEmpty()) alTerminar(e.id, e.s) else if (error == SIN_CONEXION) aLaPregunta(e.id, e.s) else emptyList()
+    if (!otra) avisar(e.id, "No se envió: $error", e.s, if (e.s.pregunta.isEmpty()) e.dicho else e.s.texto, true, acciones)
+    quizasParar()
+  }
+
+  /** Reemplaza el aviso contestado (si no, Android deja el campo girando) y se quita solo. */
+  private fun estado(e: Envio, titulo: String, ms: Long) {
+    val n = armar("avisos", titulo, e.dicho).setSubText(e.s.titulo).setContentIntent(alChat(e.id.hashCode(), e.id, e.s)).setSilent(true).setTimeoutAfter(ms).build()
+    getSystemService(NotificationManager::class.java).notify(e.id, 1, n)
   }
 
   private fun armar(canal: String, titulo: String, texto: String): NotificationCompat.Builder {
@@ -185,6 +361,11 @@ class Avisos : Service() {
       .setContentText(texto)
       .setPriority(if (canal == "avisos") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
       .setContentIntent(tocar(0) {})
+  }
+
+  /** Abre ese chat; si se cerró (id vacío), su carpeta. */
+  private fun alChat(n: Int, id: String, s: Sesion) = tocar(n) {
+    it.putExtra("mandoRuta", s.ruta).putExtra("mandoTitulo", s.titulo).putExtra("mandoChat", id)
   }
 
   /** Con un número distinto por chat: si no, Android le pondría a todas el destino de la última. */

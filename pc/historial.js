@@ -2,6 +2,7 @@
 const fsp = require('fs').promises;
 const path = require('path');
 const { carpeta } = require('./claude');
+const { cierre } = require('./pregunta');
 
 const COLA = 6 * 1024 * 1024; // de una conversación larga solo se lee el final
 const MAX = 2000;
@@ -89,21 +90,22 @@ function resumir(s, max = 80) {
   return t.slice(0, max - 1).replace(/\s+\S*$/, '').replace(/[\s.,:;]+$/, '') + '…';
 }
 
-/** Resumen de la última respuesta de Claude (vacío si no contestó nada después del último mensaje). s guarda lo ya leído. */
+/** Resumen de la última respuesta de Claude (vacío si no contestó nada después del último mensaje), o la pregunta con que cierra. s guarda lo ya leído. */
 async function resultado(s, sid) {
   let h;
-  try { h = await fsp.open(path.join(carpeta(s.cwd), sid + '.jsonl')); } catch { return ''; }
+  try { h = await fsp.open(path.join(carpeta(s.cwd), sid + '.jsonl')); } catch { return {}; }
   try {
     const { size } = await h.stat(), llave = sid + size;
-    if (s.resultado?.llave === llave) return s.resultado.txt;
+    if (s.resultado?.llave === llave) return s.resultado.r;
     const b = Buffer.alloc(Math.min(size, 512 * 1024));
     const { bytesRead } = await h.read(b, 0, b.length, size - b.length);
     const items = [], cola = [];
     for (const l of b.toString('utf8', 0, bytesRead).split('\n')) { try { items.push(...convertir(JSON.parse(l), cola, [])); } catch {} }
     const u = items.findLast((x) => x.r !== 'h');
-    const txt = u?.r === 'a' ? resumir(u.s) : '';
-    s.resultado = { llave, txt };
-    return txt;
+    const q = u?.r === 'a' ? cierre(u.s) : null;
+    const r = { resumen: q ? q.s : u?.r === 'a' ? resumir(u.s) : '', cierre: q ? (q.sino ? 'sino' : 'abierta') : undefined };
+    s.resultado = { llave, r };
+    return r;
   } finally { await h.close(); }
 }
 module.exports = { Historial, VIEJO, resumir, resultado };
