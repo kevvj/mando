@@ -17,6 +17,10 @@ export type Limite = { used_percentage: number; resets_at?: number };
 export type Uso = { cinco?: Limite; semana?: Limite };
 /** Un comando de administrador que espera aprobación. */
 export type PedidoAdmin = { n: number; cmd: string; cwd: string; titulo: string; nonce: string; vence: number };
+/** sinPermisos: 0 apagado, -1 sin límite, o hasta qué hora (ms). apaga: hora en que se apaga el PC, o 0. */
+export type Ajustes = { sinPermisos: number; apaga: number };
+/** Algo que se aprobó solo: cuándo, carpeta, herramienta y qué. */
+export type Aprobado = { c: number; d: string; h: string; q: string };
 export type Mensaje =
   | ({ t: 'uso' } & Uso)
   | ({ t: 'dir' } & Carpeta)
@@ -32,6 +36,8 @@ export type Mensaje =
   | ({ t: 'admin' } & PedidoAdmin)
   | { t: 'admin-fin'; n: number }
   | { t: 'admin-alta' } | { t: 'admin-alta-fin' }
+  | ({ t: 'ajustes' } & Ajustes)
+  | { t: 'aprobado'; lista: Aprobado[] }
   | { t: 'error'; n?: number; msg: string };
 /** sin-pc: el PC está apagado o sin internet · rechazado: hay que volver a vincular */
 export type Estado = 'conectando' | 'sin-pc' | 'listo' | 'rechazado';
@@ -52,9 +58,10 @@ export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStor
 class Conexion {
   estado: Estado = 'conectando';
   pc = '';
-  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador; desde la 5: activarlos desde la app. */
+  /** Del programa del PC. Desde la 2: conversación, archivos, nombres y avisos; desde la 3: leer enseguida lo enviado y uso; desde la 4: permisos de administrador; desde la 5: activarlos desde la app; desde la 6: no pedir permisos y órdenes para el PC. */
   version = 1;
   uso: Uso = {};
+  ajustes: Ajustes = { sinPermisos: 0, apaga: 0 };
   sesiones: Sesion[] = [];
   private v: Vinculo | null = null;
   private ws: WebSocket | null = null;
@@ -125,6 +132,7 @@ class Conexion {
       clearTimeout(this.vigia);
       if (m.t === 'hola') { this.pc = m.pc; this.version = m.version ?? 1; this.espera = 800; this.poner('listo'); }
       else if (m.t === 'uso') { this.uso = m; this.avisar(); }
+      else if (m.t === 'ajustes') { this.ajustes = m; this.avisar(); }
       else if (m.t === 'sesiones') { const antes = this.sesiones; this.sesiones = m.lista; this.avisar(); if (this.v && this.version >= 2) avisarAlTerminar(this.v, antes, m.lista); }
       for (const f of [...this.oyentes]) f(m);
     };

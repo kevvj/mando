@@ -16,6 +16,7 @@ const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
 const admin = require('./admin');
+const ajustes = require('./ajustes');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -66,6 +67,7 @@ const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
   permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
+  hooks: { PermissionRequest: [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, 'permiso.js').replace(/\\/g, '/')}"`, timeout: 15 }] }] },
 }));
 for (const n of fs.readdirSync(ARCHIVOS)) {
   const r = path.join(ARCHIVOS, n);
@@ -362,13 +364,26 @@ async function atender(cel, m) {
       // Sin «ya» es respuesta a un cuadro: va enseguida.
       return m.ya ? encolar(s, m.s) : void mandarTexto(s, m.s, false);
     }
-    case 'puedo': case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
+    case 'puedo': admin.delCelular(cel, m); return cel.enviar(ajustes.estado());
+    case 'sin-permisos': ajustes.ponerSinPermisos(m.horas); log('no pedir permisos:', m.horas); return contarAjustes();
+    case 'aprobado': return cel.enviar({ t: 'aprobado', lista: ajustes.aprobado() });
+    case 'orden': log('orden:', m.que); await ajustes.orden(m.que, { detener, reiniciar }); return contarAjustes();
+    case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
     case 'admin-instalar': return admin.ventana();
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
     case 'nombre': return nombrar(s, m.s);
     case 'cerrar': return s.p.kill();
   }
 }
+
+/** Corta lo que esté haciendo cada chat, como la tecla Esc. */
+async function detener() {
+  for (const { id, estado } of resumenSesiones(await claude.activas())) if (['busy', 'waiting'].includes(estado)) sesiones.get(id)?.p.write('\x1b');
+}
+/** También avisa cuando se acaba el tiempo de «no pedir permisos». */
+let ultimosAjustes;
+function contarAjustes() { const a = ajustes.estado(); ultimosAjustes = JSON.stringify(a); difundir(a); }
+setInterval(() => { if (JSON.stringify(ajustes.estado()) !== ultimosAjustes) contarAjustes(); }, 5000);
 
 /** Solo a los celulares con una app que sabe de permisos de administrador. */
 const difundir = (o) => { for (const c of celulares) if (c.admin) c.enviar(o); };
@@ -497,7 +512,7 @@ function conectar() {
       return ws.send('-' + id);
     }
     // Solo cuenta como conectado cuando demostró tener la clave.
-    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 5 }); log('celular conectado'); }
+    if (!c.probado) { c.probado = true; celulares.add(c); c.enviar({ t: 'hola', pc: os.hostname(), raiz: path.basename(RAIZ), version: 6 }); log('celular conectado'); }
     atender(c, m).catch((e) => c.enviar({ t: 'error', n: m.n, msg: e.code === 'ENOENT' ? 'Esa carpeta ya no existe' : e.message }));
   });
   ws.on('error', (e) => log('relé:', e.message));
