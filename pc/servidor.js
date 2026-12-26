@@ -347,7 +347,15 @@ async function atender(cel, m) {
   if (m.id && !s) return cel.enviar({ t: 'fin', id: m.id });
   switch (m.t) {
     case 'archivo': return recibir(cel, m);
-    case 'bajar': return cel.enviar({ t: 'trozo', f: m.f, ...(await enviados.trozo(m.f, m.desde).catch((e) => ({ error: e.message }))) });
+    case 'bajar': {
+      const { datos, ...r } = await enviados.trozo(m.f, m.desde).catch((e) => ({ error: e.message }));
+      if (!datos || !m.aes) return cel.enviar({ t: 'trozo', f: m.f, ...r, b64: datos?.toString('base64') });
+      // Al celular le cuesta segundos descifrar esto en JavaScript: va aparte, con AES (que sí trae Android) y una clave de un solo uso.
+      const k = crypto.randomBytes(32), iv = crypto.randomBytes(12), x = crypto.createCipheriv('aes-256-gcm', k, iv);
+      const cifrado = Buffer.concat([iv, x.update(datos), x.final(), x.getAuthTag()]);
+      cel.enviar({ t: 'trozo', f: m.f, ...r, aes: k.toString('hex') });
+      return cel.crudo(cifrado); // justo detrás del que lleva la clave
+    }
     case 'dir': return cel.enviar({ t: 'dir', ...(await listar(m.ruta)) });
     case 'sesiones': return cel.enviar({ t: 'sesiones', lista: resumenSesiones(await claude.activas()) });
     case 'abrir': return cel.enviar({ t: 'abierta', n: m.n, id: (await abrir(m)).id });
@@ -501,7 +509,7 @@ function conectar() {
       if (cuerpo.length !== 16) return;
       const sal = crypto.randomBytes(16);
       const k = canal(deHex(conf.clave), cuerpo, new Uint8Array(sal), true);
-      c = { k, enviar: (o) => mandar(k.cifrar(new Uint8Array(Buffer.from(JSON.stringify(o))))), probado: false };
+      c = { k, enviar: (o) => mandar(k.cifrar(new Uint8Array(Buffer.from(JSON.stringify(o))))), crudo: mandar, probado: false };
       cels.set(id, c);
       return mandar(sal);
     }

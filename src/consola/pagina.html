@@ -365,22 +365,23 @@ const peso = (z) => (z < 1024 ? `${z} B` : z < 1048576 ? `${Math.round(z / 1024)
 const IMAGEN = 4 * 1048576; // más grandes se bajan solo al tocarlas
 function comoArchivo(d, a) {
   d.a = a;
-  const video = a.m.startsWith('video/'), foto = video ? a.v : a.m.startsWith('image/') && a.z <= IMAGEN ? a : null;
+  const video = a.m.startsWith('video/'), foto = a.v || (a.m.startsWith('image/') && a.z <= IMAGEN ? a : null);
   d.innerHTML = `${foto || video ? `<div class="ma"><div class="es">${foto ? 'Cargando…' : ''}</div>${video ? `<div class="pl">${icono('ver')}</div>` : ''}</div>` : ''}<div class="av"></div><div class="fi">${foto || video ? '' : icono(/^(audio|image)/.test(a.m) ? 'ver' : 'archivo')}<div class="n"><b></b><span>${peso(a.z)}</span></div><div class="gu" role="button" aria-label="Guardar">${icono('guardar')}</div></div>`;
   d.querySelector('b').textContent = a.n;
   if (foto) manda({ t: 'f-imagen', a: foto });
 }
 function delArchivo(m) {
-  if (m.img) for (const q of charla.querySelectorAll(`.ci[data-f="${m.f}"]`)) if (!q.querySelector('img')) { const i = new Image(); i.src = m.img; q.prepend(i); }
+  const suyo = [...charla.querySelectorAll('.f')].find((d) => d.a?.v?.f === m.f)?.a.f || m.f; // la copia liviana cuenta como la imagen
+  if (m.img) for (const q of charla.querySelectorAll(`.ci[data-f="${suyo}"]`)) if (!q.querySelector('img')) { const i = new Image(); i.src = m.img; q.prepend(i); }
   for (const d of charla.querySelectorAll('.f')) {
     if (d.a?.f !== m.f && d.a?.v?.f !== m.f) continue;
     const es = d.querySelector('.es');
     if (m.img && es) {
       const i = new Image();
       i.onload = () => { const alto = caja.scrollHeight, lejos = !pegado && d.getBoundingClientRect().bottom < 0; es.replaceWith(i); if (pegado) alFinal(); else if (lejos) caja.scrollTop += caja.scrollHeight - alto; };
-      i.onerror = () => { es.textContent = d.a.v ? '' : 'Toca para abrirla'; };
+      i.onerror = () => { es.textContent = d.a.m.startsWith('video/') ? '' : 'Toca para abrirla'; };
       i.src = m.img;
-    } else if (m.falla && es && m.p === undefined) es.textContent = d.a.v ? '' : 'No se pudo cargar. Toca para reintentar';
+    } else if (m.falla && es && m.p === undefined) es.textContent = d.a.m.startsWith('video/') ? '' : 'No se pudo cargar. Toca para reintentar';
     else if (m.p !== undefined) d.querySelector('.av').style.width = m.p === null ? 0 : `${m.p * 100}%`;
   }
 }
@@ -388,9 +389,9 @@ document.addEventListener('click', (e) => {
   const d = e.target.closest?.('.f');
   if (!d?.a || Math.abs(y - y0) >= 10) return;
   const es = d.querySelector('.es');
-  if (es && /reintentar/.test(es.textContent)) { es.textContent = 'Cargando…'; return manda({ t: 'f-imagen', a: d.a }); }
+  if (es && /reintentar/.test(es.textContent)) { es.textContent = 'Cargando…'; return manda({ t: 'f-imagen', a: d.a.v || d.a }); }
   if (e.target.closest('.gu')) manda({ t: 'f-guardar', a: d.a });
-  else if (/^(image|video|audio)/.test(d.a.m)) agrandar(d.a, d.a.v ? '' : d.querySelector('.ma img')?.src);
+  else if (/^(image|video|audio)/.test(d.a.m)) agrandar(d.a, d.a.m.startsWith('image/') ? d.querySelector('.ma img')?.src : '');
   else manda({ t: 'f-abrir', a: d.a });
 });
 
@@ -405,7 +406,7 @@ function agrandar(a, src) {
   g.querySelector('b').textContent = a.n;
   g.classList.add('si');
   if (src) mostrar(src); else centro.innerHTML = '<div class="no">Cargando…</div>';
-  manda({ t: 'f-grande', a, tengo: !!src });
+  manda({ t: 'f-grande', a, tengo: !!src && !a.v }); // si lo que se ve es la copia liviana, falta la original
 }
 function cerrarGrande() {
   ver = null; k = 1; tx = ty = 0; avance.style.width = 0;
@@ -429,7 +430,13 @@ function noSePudo(s) {
 function delGrande(m) {
   if (!ver || ver.f !== m.f) return;
   if (m.p !== undefined) avance.style.width = `${(m.p || 0) * 100}%`;
-  if (m.url) mostrar(m.url); else if (m.falla && m.p === null) noSePudo(m.falla);
+  if (m.url) {
+    // La original reemplaza a la copia sin parpadear ni perder el zoom.
+    if (!centro.querySelector('img')) return mostrar(m.url);
+    const i = new Image(), de = ver;
+    i.onload = () => { if (ver === de) { centro.replaceChildren(i); encuadrar(); } };
+    i.src = m.url;
+  } else if (m.falla && m.p === null && !centro.querySelector('img')) noSePudo(m.falla);
 }
 g.querySelector('.x').onclick = () => { cerrarGrande(); manda({ t: 'f-cierra' }); };
 g.querySelector('.gu').onclick = () => manda({ t: 'f-guardar', a: ver });

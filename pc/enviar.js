@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { DIR } = require('./config');
 
-const CARPETA = path.join(DIR, 'enviados'), MAX = 50 * 1024 * 1024, PARTE = 192 * 1024, DIAS = 30;
+const CARPETA = path.join(DIR, 'enviados'), MAX = 50 * 1024 * 1024, PARTE = 192 * 1024, LIVIANA = 60 * 1024, DIAS = 30;
 const MARCA = /\[mando-enviado ([0-9a-f]{16})\]/g;
 const MIME = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp',
@@ -17,13 +17,21 @@ const MIME = {
 
 const tipo = (n) => MIME[path.extname(n).slice(1).toLowerCase()] || 'application/octet-stream';
 
-/** La vista previa de un video es otro archivo, con un número que sale del suyo. */
+/** La vista previa (de un video, o la versión liviana de una imagen) es otro archivo, con un número que sale del suyo. */
 const vistaDe = (id) => crypto.createHash('sha256').update('vista ' + id).digest('hex').slice(0, 16);
 function sacarVista(id, video) {
   const d = path.join(CARPETA, `${vistaDe(id)}-vista.jpg`);
   // Sin ffmpeg, o si falla, el video se manda igual y sale sin vista previa.
   const x = spawnSync('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', '-i', video, '-vf', "thumbnail,scale='min(720,iw)':-2", '-frames:v', '1', '-q:v', '5', d], { timeout: 20000, windowsHide: true, stdio: 'ignore' });
   if (x.status !== 0) try { fs.unlinkSync(d); } catch {}
+}
+/** Las imágenes pesadas se ven en el chat con una copia liviana; la original se baja al abrirla o guardarla. */
+function sacarLiviana(id, imagen, z) {
+  const d = path.join(CARPETA, `${vistaDe(id)}-vista.webp`);
+  const x = spawnSync('ffmpeg', ['-loglevel', 'error', '-nostdin', '-y', '-i', imagen, '-vf', "scale='min(1080,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-c:v', 'libwebp', '-quality', '80', d], { timeout: 20000, windowsHide: true, stdio: 'ignore' });
+  let pesa = Infinity;
+  try { pesa = fs.statSync(d).size; } catch {}
+  if (x.status !== 0 || !pesa || pesa > z * 0.7) try { fs.unlinkSync(d); } catch {}
 }
 
 /** Copia el archivo y devuelve su número. La copia queda aunque después se borre o cambie el original. */
@@ -41,11 +49,12 @@ function guardar(ruta) {
   fs.copyFileSync(r, d);
   fs.utimesSync(d, new Date(), new Date()); // Windows copia también la fecha vieja
   if (tipo(nombre).startsWith('video/')) sacarVista(id, d);
+  else if (/^image\/(png|jpeg|webp|bmp)$/.test(tipo(nombre)) && st.size > LIVIANA) sacarLiviana(id, d, st.size);
   return { id, nombre };
 }
 
 const sabidos = new Map();
-/** { f: número, n: nombre, z: tamaño, m: tipo, ruta, v: vista previa si es video }, o null si no existe o ya se borró. */
+/** { f: número, n: nombre, z: tamaño, m: tipo, ruta, v: vista previa si es video o imagen pesada }, o null si no existe o ya se borró. */
 function buscar(id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return null;
   const ya = sabidos.get(id);
@@ -55,7 +64,7 @@ function buscar(id) {
     if (!a) return null;
     const ruta = path.join(CARPETA, a), n = a.slice(17);
     const r = { f: id, n, z: fs.statSync(ruta).size, m: tipo(n), ruta };
-    if (r.m.startsWith('video/')) { const v = buscar(vistaDe(id)); if (v) r.v = { f: v.f, n: v.n, z: v.z, m: v.m }; }
+    if (/^(video|image)\//.test(r.m)) { const v = buscar(vistaDe(id)); if (v) r.v = { f: v.f, n: v.n, z: v.z, m: v.m }; }
     sabidos.set(id, r);
     return r;
   } catch { return null; }
@@ -71,7 +80,7 @@ async function trozo(id, desde) {
   try {
     const b = Buffer.alloc(Math.min(PARTE, a.z - desde));
     const { bytesRead } = await h.read(b, 0, b.length, desde);
-    return { desde, total: a.z, b64: b.toString('base64', 0, bytesRead) };
+    return { desde, total: a.z, datos: b.subarray(0, bytesRead) };
   } finally { await h.close(); }
 }
 

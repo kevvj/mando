@@ -36,6 +36,14 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
     const { v } = marca(manda([video]));
     assert(v.m === 'image/jpeg' && v.z > 1000 && v.z < 200e3, JSON.stringify(v));
     console.log('✓ los videos llevan vista previa');
+    // Una imagen pesada lleva una copia liviana; una chica, no.
+    const pesada = path.join(dir, 'pesada.png'), chica = path.join(dir, 'chica.png');
+    spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'mandelbrot=size=1600x1200', '-frames:v', '1', pesada]);
+    spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:size=300x200', '-frames:v', '1', chica]);
+    const p = marca(manda([pesada]));
+    assert(p.m === 'image/png' && p.z === fs.statSync(pesada).size && p.v.m === 'image/webp' && p.v.z < p.z * 0.7, JSON.stringify(p));
+    assert.equal(marca(manda([chica])).v, undefined);
+    console.log(`✓ las imágenes pesadas llevan una copia liviana (${p.z} -> ${p.v.z})`);
   } else console.log('- sin ffmpeg: no se probó la vista previa');
 
   hijos.push(spawn(process.execPath, [path.join(__dirname, '../rele/servidor.js')], { env: { ...process.env, PORT: pRele, HOST: '127.0.0.1', SALAS: c.sala }, stdio: 'ignore' }));
@@ -47,10 +55,13 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
   let k;
   const ws = new WebSocket(`${c.rele}/cel/${c.sala}`);
   const enviar = (o) => ws.send(k.cifrar(new Uint8Array(Buffer.from(JSON.stringify(o)))));
+  let falta = null;
   ws.on('message', (d, bin) => {
+    if (falta) { const x = falta; falta = null; return m.push({ ...x, cuerpo: d }); }
     if (!bin) { if (String(d) === 'pc') ws.send(sal); return; }
     if (!k) { k = canal(deHex(c.clave), new Uint8Array(sal), new Uint8Array(d), false); return enviar({ t: 'sesiones' }); }
-    m.push(JSON.parse(Buffer.from(k.descifrar(new Uint8Array(d))).toString()));
+    const x = JSON.parse(Buffer.from(k.descifrar(new Uint8Array(d))).toString());
+    if (x.aes) falta = x; else m.push(x);
   });
   // Modo manual: así se ve que mandar no pide permiso.
   const w = new WebSocket(`ws://127.0.0.1:${puerto}`, { headers: { 'x-mando': c.local } });
@@ -64,7 +75,7 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
   enviar({ t: 'texto', id, s: `Quiero ver esta imagen: ${foto.replace(/\\/g, '/')}` });
   const llega = () => m.filter((x) => x.t === 'hist').flatMap((x) => x.m).find((x) => x.r === 'f');
   const f = await hasta(() => { assert(chat().estado !== 'waiting', 'pidió permiso para mandar'); return llega(); }, 'archivo en la conversación', 60000);
-  assert.deepEqual([f.a.n, f.a.z, f.a.m, Object.keys(f.a).sort().join()], [path.basename(foto), datos.length, 'image/png', 'f,m,n,z']);
+  assert.deepEqual([f.a.n, f.a.z, f.a.m, Object.keys(f.a).filter((x) => x !== 'v').sort().join()], [path.basename(foto), datos.length, 'image/png', 'f,m,n,z']);
   console.log('✓ Claude sabe mandarla sin explicarle, sin pedir permiso, y sale en la conversación');
 
   fs.unlinkSync(foto); // la copia no depende del original
@@ -75,6 +86,13 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
     partes.push(Buffer.from(p.b64, 'base64')); van += partes.at(-1).length;
   }
   assert(partes.length === 3 && Buffer.concat(partes).equals(datos));
+  // La app nueva las pide de a varias y con AES: cada una con su clave.
+  const n0 = m.length, orden = [0, 192 * 1024, 384 * 1024];
+  for (const desde of orden) enviar({ t: 'bajar', f: f.a.f, desde, aes: 1 });
+  const abre = ({ aes, cuerpo: b }) => { const x = crypto.createDecipheriv('aes-256-gcm', Buffer.from(aes, 'hex'), b.subarray(0, 12)).setAuthTag(b.subarray(-16)); return Buffer.concat([x.update(b.subarray(12, -16)), x.final()]); };
+  await hasta(() => m.slice(n0).filter((x) => x.cuerpo).length === 3, 'partes con AES');
+  const conAes = m.slice(n0).filter((x) => x.cuerpo);
+  assert(new Set(conAes.map((x) => x.aes)).size === 3 && Buffer.concat(orden.map((d) => abre(conAes.find((x) => x.desde === d)))).equals(datos));
   for (const o of [{ f: '../config.json', desde: 0 }, { f: 'f'.repeat(16), desde: 0 }, { f: f.a.f, desde: -1 }, { f: f.a.f, desde: 1e9 }, { desde: 0 }]) {
     const n = m.length;
     enviar({ t: 'bajar', ...o });

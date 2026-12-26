@@ -29,7 +29,7 @@ export type Mensaje =
   | { t: 'hola'; pc: string; raiz: string; version?: number }
   | { t: 'hist'; id: string; reinicia: boolean; m: { r: 'u' | 'a' | 'h' | 'f'; s: string; q?: 1; a?: Archivo; c?: number }[]; leidos?: string[]; desde?: number; mas?: boolean; antes?: boolean; hasta?: number }
   | { t: 'recibido'; n: number; van: number; ruta?: string }
-  | { t: 'trozo'; f: string; desde?: number; total?: number; b64?: string; error?: string }
+  | { t: 'trozo'; f: string; desde?: number; total?: number; b64?: string; error?: string; aes?: string; cuerpo?: Uint8Array }
   | { t: 'sesiones'; lista: Sesion[] }
   | { t: 'abierta'; n: number; id: string }
   | { t: 'pantalla'; id: string; cols: number; rows: number; data: string }
@@ -110,12 +110,12 @@ class Conexion {
     const ws = new WebSocket(`${v.r}/cel/${v.s}`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
-    let sal: Uint8Array | null = null;
+    let sal: Uint8Array | null = null, falta: Mensaje | null = null;
     this.vigilar(12000);
     ws.onmessage = (e) => {
       if (typeof e.data === 'string') {
         clearTimeout(this.vigia);
-        this.k = null;
+        this.k = null; falta = null;
         if (e.data !== 'pc') return this.poner('sin-pc');
         sal = getRandomBytes(16);
         ws.send(sal as any);
@@ -131,8 +131,11 @@ class Conexion {
         return;
       }
       let m: Mensaje;
+      // Lo pesado llega solo, detrás del mensaje que trae su clave.
+      if (falta?.t === 'trozo') { m = { ...falta, cuerpo: u }; falta = null; for (const f of [...this.oyentes]) f(m); return; }
       try { m = JSON.parse(new TextDecoder().decode(this.k.descifrar(u))); } catch { this.abrir(); return; }
       clearTimeout(this.vigia);
+      if (m.t === 'trozo' && m.aes) { falta = m; return; }
       if (m.t === 'hola') { this.pc = m.pc; this.version = m.version ?? 1; this.espera = 800; this.poner('listo'); }
       else if (m.t === 'uso') { this.uso = m; this.avisar(); }
       else if (m.t === 'ajustes') { this.ajustes = m; this.avisar(); }
