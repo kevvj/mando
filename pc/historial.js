@@ -23,6 +23,11 @@ const accion = (x) => {
 
 /** Un renglón del archivo -> lo que se muestra: u (usuario), a (Claude), h (acción), f (archivo que mandó Claude). */
 function convertir(d, cola, leidos) {
+  const l = leer(d, cola, leidos), c = Date.parse(d.timestamp);
+  if (c) for (const x of l) if (x.r !== 'h') x.c = c; // cuándo se mandó
+  return l;
+}
+function leer(d, cola, leidos) {
   if (d.isSidechain || d.isMeta || d.isCompactSummary) return [];
   if (d.type === 'assistant' && Array.isArray(d.message?.content)) {
     return d.message.content.map((x) => (x.type === 'text' && x.text.trim() ? { r: 'a', s: x.text } : x.type === 'tool_use' ? { r: 'h', s: accion(x) } : null)).filter(Boolean);

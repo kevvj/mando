@@ -216,6 +216,7 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   cel.enviar({ t: 'antes', id, hasta: nueva.h.desde + 2 });
   const an = await cel.espera((x) => x.t === 'hist' && x.antes, 'mensajes anteriores');
   assert.deepStrictEqual(an.m.at(-1), nueva.h.m[1]);
+  assert(vieja.h.m.every((x) => x.r === 'h' || Math.abs(Date.now() - x.c) < 3600e3), 'mensajes sin hora');
   console.log(`✓ abre con poco: pantalla ${vieja.p} -> ${nueva.p} letras, ${nueva.ms} ms, y carga los anteriores`);
   cel.enviar({ t: 'nombre', id, s: 'Mi\x07pestaña' });
   await av.espera((x) => x.lista?.some((s) => s.titulo === 'Mi pestaña'), 'nombre nuevo');
