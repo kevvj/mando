@@ -25,11 +25,22 @@ Set-Content (Join-Path $bin 'mando.cmd') "@node `"$PSScriptRoot\pestana.js`" %*"
 $ruta = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (($ruta -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', "$ruta;$bin".Trim(';'), 'User') }
 $vbs = Join-Path $PSScriptRoot 'Mando.vbs'
-$lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Mando.lnk'))
-$lnk.TargetPath = "$env:WINDIR\System32\wscript.exe"
-$lnk.Arguments = "`"$vbs`""
-$lnk.WorkingDirectory = $PSScriptRoot
-$lnk.Save()
+# Tarea al iniciar sesión: la carpeta Inicio espera a que abran todos los demás programas (más de 2 min).
+$acceso = Join-Path ([Environment]::GetFolderPath('Startup')) 'Mando.lnk'
+try {
+  $u = "$env:USERDOMAIN\$env:USERNAME"
+  $accion = New-ScheduledTaskAction -Execute "$env:WINDIR\System32\wscript.exe" -Argument "`"$vbs`"" -WorkingDirectory $PSScriptRoot
+  $ajustes = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 -MultipleInstances IgnoreNew
+  Register-ScheduledTask -TaskName Mando -Action $accion -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $u) -Settings $ajustes -Principal (New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Limited) -Force | Out-Null
+  Remove-Item $acceso -ErrorAction SilentlyContinue
+} catch {
+  # Si Windows no deja crear la tarea, queda en la carpeta Inicio.
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($acceso)
+  $lnk.TargetPath = "$env:WINDIR\System32\wscript.exe"
+  $lnk.Arguments = "`"$vbs`""
+  $lnk.WorkingDirectory = $PSScriptRoot
+  $lnk.Save()
+}
 cmd /c "node `"$PSScriptRoot\pestana.js`" estado >nul 2>&1"
 if ($LASTEXITCODE -eq 0) { node "$PSScriptRoot\pestana.js" reiniciar }
 else { Start-Process wscript.exe -ArgumentList "`"$vbs`"" }
