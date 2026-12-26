@@ -11,7 +11,7 @@ const version = require('./version');
 const execFile = promisify(execFile_);
 const RAIZ = path.join(__dirname, '..');
 const GITHUB = { sha: 'https://api.github.com/repos/kevvj/mando/commits/main', zip: (sha) => `https://codeload.github.com/kevvj/mando/zip/${sha}` };
-const NO_CORREN = ['prueba.js', 'prueba-actualizar.js', 'prueba-admin.js', 'prueba-reinicio.js', 'invitar.js'];
+const NO_CORREN = ['prueba.js', 'prueba-actualizar.js', 'prueba-admin.js', 'prueba-reinicio.js', 'prueba-inicio.js', 'invitar.js'];
 
 /** Identifica el código que corre, sin importar cómo termine cada renglón. */
 function huella(raiz) {

@@ -18,6 +18,7 @@ const actualizar = require('./actualizar');
 const admin = require('./admin');
 const enviados = require('./enviar');
 const ajustes = require('./ajustes');
+const inicio = require('./inicio');
 const { deHex, canal } = require('../comun/cifrado');
 
 let conf = cfg.leer();
@@ -536,7 +537,7 @@ const local = new WebSocketServer({ host: '127.0.0.1', port: conf.puerto, verify
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 } });
 local.on('error', (e) => { log(e.message); process.exit(e.code === 'EADDRINUSE' ? 0 : 1); });
-local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); setTimeout(version.confirmar, 60e3); actualizar.vigilar(log, reiniciar); });
+local.on('listening', () => { log('listo en', RAIZ); reabrir(); conectar(); setTimeout(() => { version.confirmar(); if (!process.env.MANDO_DIR) inicio.pasar(log); }, 60e3); actualizar.vigilar(log, reiniciar); });
 local.on('connection', (ws) => {
   const v = { pc: true, enviar: (o) => ws.readyState === 1 && ws.send(JSON.stringify(o)) };
   let s, cancelar;
