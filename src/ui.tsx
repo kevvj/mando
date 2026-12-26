@@ -14,6 +14,8 @@ const D = {
   ir: 'M9 6l6 6-6 6', // chevron-right
   consola: 'M4 6l6 6-6 6M12 18h8', // terminal
   micro: 'M12 2.5a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7', // microphone
+  responder: 'M9.5 6L4 11.5l5.5 5.5M4 11.5h9.5a6.5 6.5 0 0 1 6.5 6.5v1', // reply
+  cerrar: 'M6 6l12 12M18 6L6 18', // xmark
   basura: 'M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7M10 11v6M14 11v6', // trash
 };
 export function Icono({ n, size = 22, color = C.text, w = 2 }: { n: keyof typeof D; size?: number; color?: string; w?: number }) {

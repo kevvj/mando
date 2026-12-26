@@ -41,6 +41,12 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 .f .fi .n{flex:1;min-width:0}.f .fi .n b{display:block;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .f .fi .n span{color:#8c8c8c;font-size:.8em}.f .gu{padding:.4em;margin:-.4em;color:#aaa}
 .f .av{height:3px;background:#d97757;width:0}
+#re{position:fixed;left:12px;width:34px;height:34px;border-radius:17px;background:#262626;color:#e6e6e6;display:none;align-items:center;justify-content:center;z-index:3}
+#re svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#re.si{background:#d97757;color:#000}
+.ci{display:flex;align-items:center;gap:.6em;background:#0006;border-left:3px solid #d97757;border-radius:8px;padding:.35em .6em;margin:0 0 .4em;font-size:.85em;line-height:1.35;white-space:normal;overflow:hidden}
+.ci div{flex:1;min-width:0}.ci b{display:block;color:#d97757;font-weight:600}.ci span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;color:#b5b5b5}
+.ci img{flex:none;width:3em;height:3em;object-fit:cover;border-radius:6px;background:#fff}
+#m>.luz{animation:luz 1.4s}@keyframes luz{0%,60%{box-shadow:0 0 0 4px #d9775788}100%{box-shadow:0 0 0 4px #d9775700}}
 #g{position:fixed;inset:0;z-index:9;background:#000;display:none;flex-direction:column;color:#e6e6e6;font:15px sans-serif}#g.si{display:flex}
 #g .ba{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 14px;z-index:1;background:#000}
 #g .ba b{flex:1;font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -52,7 +58,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 .f .ma{position:relative}.f .ma .pl{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:#000a;display:flex;align-items:center;justify-content:center;color:#fff}
 .f .ma .pl svg{width:26px;height:26px;fill:currentColor;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round}
 #b{position:absolute;right:12px;bottom:12px;width:44px;height:44px;border-radius:22px;border:1px solid #444;background:#1e1e1eee;color:#fff;font-size:20px;display:none}
-</style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button>
+</style></head><body><div id="t"><div id="m"><div id="logo"></div></div><div id="v"></div></div><button id="b">↓</button><div id="re"></div>
 <div id="g"><div class="ba"><b></b><div class="gu" role="button" aria-label="Guardar"></div><div class="x" role="button" aria-label="Cerrar"></div></div><div class="ce"></div><div class="av"></div></div>
 <script>/*XTERM_JS*/</script>
 <script>
@@ -246,11 +252,84 @@ function poner(donde, lista) {
     d = document.createElement('div');
     d.className = q ? 'u q' : r; d.n = 1; d.s = s;
     if (r !== 'h') d.texto = r === 'u' ? '> ' + s : s;
-    if (a) comoArchivo(d, a); else if (r === 'a') d.innerHTML = markdown(s); else d.textContent = s;
+    if (a) comoArchivo(d, a); else if (r === 'a') d.innerHTML = markdown(s); else if (r === 'u') { leerCita(d); d.innerHTML = htmlCita(d) + esc(d.cuerpo); } else d.textContent = s;
     if (r === 'u') comoAudio(d);
     if (c) { d.c = c; d.dataset.h = fecha(c); }
     donde.appendChild(d);
   }
+}
+// ---------- Responder a un mensaje: se desliza a la derecha, como en WhatsApp.
+// A Claude le llega en el primer renglón a qué se responde; aquí ese renglón se dibuja como cita.
+const CITA = /^\[Respondo a (tu mensaje|mi mensaje|la imagen|el video|el audio|el archivo)[^«\n]*«([^\n]*)»(?: \(mando-enviado ([0-9a-f]{16})\))?\]\n/;
+const responde = (d) => d?.parentNode === charla && /^[uaf]( |$)/.test(d.className);
+function leerCita(d) {
+  const m = CITA.exec(d.s);
+  d.cita = m ? { de: m[1], s: m[2], f: m[3] } : null;
+  d.cuerpo = m ? d.s.slice(m[0].length) : d.s;
+}
+const quien = (de) => (de === 'mi mensaje' ? 'Tú' : 'Claude');
+const sinMarcas = (s) => s.replace(/\*\*|`|^#+ /g, '');
+const fotoDe = (f) => [...charla.querySelectorAll('.f')].find((d) => d.a?.f === f)?.querySelector('.ma img')?.src || '';
+function htmlCita(d) {
+  const c = d.cita;
+  if (!c) return '';
+  const foto = c.f ? fotoDe(c.f) : '';
+  return `<div class="ci"${c.f ? ` data-f="${c.f}"` : ''}>${foto ? `<img src="${esc(foto)}">` : ''}<div><b>${quien(c.de)}</b><span>${esc(sinMarcas(c.s))}</span></div></div>`;
+}
+/** Un renglón con lo principal del mensaje; las rutas de lo que mandó el celular van completas para que Claude pueda abrirlo. */
+function extracto(s) {
+  const l = s.split('\n').map((x) => x.trim()).filter(Boolean), ruta = (x) => /[\\/]Mando[\\/]archivos[\\/]/.test(x);
+  const t = l.filter((x) => !ruta(x)).join(' ').replace(/\s+/g, ' ');
+  return [t.length > 300 ? t.slice(0, 300).trimEnd() + '…' : t, ...l.filter(ruta)].filter(Boolean).join(' ');
+}
+const datosCita = (d) => (d.a ? { que: /^image/.test(d.a.m) ? 'la imagen' : /^video/.test(d.a.m) ? 'el video' : /^audio/.test(d.a.m) ? 'el audio' : 'el archivo', s: d.a.n }
+  : { que: d.classList.contains('u') ? 'mi mensaje' : 'tu mensaje', s: extracto(d.cuerpo ?? d.s) });
+function responder(d) {
+  const { que, s } = datosCita(d);
+  const cabeza = `[Respondo a ${que}${d.a ? ' que me mandaste' : ''}${d.c ? ` (${fecha(d.c)})` : ''}: «${s}»${d.a ? ` (mando-enviado ${d.a.f})` : ''}]`;
+  manda({ t: 'responder', cabeza, de: quien(que), s: sinMarcas(s), img: d.a ? fotoDe(d.a.f) : '' });
+}
+// Tocar la cita lleva al mensaje original, si está cargado.
+document.addEventListener('click', (e) => {
+  const q = e.target.closest?.('.ci'), d = q?.closest('.u');
+  if (!d?.cita || Math.abs(y - y0) >= 10) return;
+  e.stopImmediatePropagation();
+  let o = d.previousElementSibling;
+  const es = (x) => { if (!responde(x)) return false; if (d.cita.f) return x.a?.f === d.cita.f; const c = datosCita(x); return c.que === d.cita.de && c.s === d.cita.s; };
+  while (o && !es(o)) o = o.previousElementSibling;
+  if (!o) return;
+  o.scrollIntoView({ block: 'center' }); boton();
+  o.classList.remove('luz'); void o.offsetWidth; o.classList.add('luz');
+});
+const flecha = document.getElementById('re'), LLEGA = 60;
+let desliza = null; // { d: mensaje, x, y: donde empezó, va: ya se está deslizando, n: cuánto }
+function soltarDesliz(manda1) {
+  const z = desliza;
+  desliza = null;
+  if (!z?.va) return false;
+  z.d.style.transition = 'transform .15s'; z.d.style.transform = '';
+  setTimeout(() => { z.d.style.transition = ''; }, 200);
+  flecha.style.display = 'none';
+  if (manda1 && z.n >= LLEGA) responder(z.d);
+  return true;
+}
+function deslizar(e) {
+  const z = desliza, t = e.touches[0];
+  if (!z) return false;
+  const dx = t.clientX - z.x, dy = t.clientY - z.y;
+  if (!z.va) {
+    if (Math.abs(dy) > 10 || dx < -10 || !getSelection().isCollapsed) { desliza = null; return false; }
+    if (dx < 12 || dx < Math.abs(dy) * 1.5) return false;
+    z.va = true; z.x += 12;
+    const r = z.d.getBoundingClientRect(), c = caja.getBoundingClientRect();
+    flecha.style.top = `${(Math.max(r.top, c.top) + Math.min(r.bottom, c.bottom)) / 2 - 17}px`;
+    flecha.style.display = 'flex';
+  }
+  z.n = Math.max(0, Math.min(80, t.clientX - z.x));
+  z.d.style.transform = `translateX(${z.n}px)`;
+  flecha.style.opacity = Math.min(1, z.n / LLEGA);
+  flecha.classList.toggle('si', z.n >= LLEGA);
+  return true;
 }
 function contar(m) {
   if (m.antes) {
@@ -279,8 +358,9 @@ function contar(m) {
   boton();
 }
 // ---------- Archivos que manda Claude (íconos de Fontfine)
-const DIBUJO = { ver: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', guardar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>', cerrar: '<path d="M6 6l12 12M18 6L6 18"/>', archivo: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>' };
+const DIBUJO = { ver: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', guardar: '<path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/>', responder: '<path d="M9.5 6L4 11.5l5.5 5.5M4 11.5h9.5a6.5 6.5 0 0 1 6.5 6.5v1"/>', cerrar: '<path d="M6 6l12 12M18 6L6 18"/>', archivo: '<path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5"/><path d="M9 12.5h6M9 16h4"/>' };
 const icono = (n) => `<svg viewBox="0 0 24 24">${DIBUJO[n]}</svg>`;
+document.getElementById('re').innerHTML = icono('responder');
 const peso = (z) => (z < 1024 ? `${z} B` : z < 1048576 ? `${Math.round(z / 1024)} KB` : `${(z / 1048576).toFixed(1)} MB`);
 const IMAGEN = 4 * 1048576; // más grandes se bajan solo al tocarlas
 function comoArchivo(d, a) {
@@ -291,6 +371,7 @@ function comoArchivo(d, a) {
   if (foto) manda({ t: 'f-imagen', a: foto });
 }
 function delArchivo(m) {
+  if (m.img) for (const q of charla.querySelectorAll(`.ci[data-f="${m.f}"]`)) if (!q.querySelector('img')) { const i = new Image(); i.src = m.img; q.prepend(i); }
   for (const d of charla.querySelectorAll('.f')) {
     if (d.a?.f !== m.f && d.a?.v?.f !== m.f) continue;
     const es = d.querySelector('.es');
@@ -385,11 +466,11 @@ const parejo = (s) => s.replace(/\s+/g, ' ').trim();
 const reloj2 = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
 function comoAudio(d) {
   if (d.k) return;
-  const a = audios.find((x) => parejo(x.s) === parejo(d.s));
+  const a = audios.find((x) => parejo(x.s) === parejo(d.cuerpo));
   if (!a) return;
   d.k = a.k; d.dur = a.dur;
   d.classList.add('au');
-  d.innerHTML = `<div class="ab"><button class="pl${a.hay ? '' : ' no'}">▶</button><span class="on">${a.ondas.map((h) => `<i style="height:${Math.round(h * 100)}%"></i>`).join('')}</span><span class="du">${reloj2(a.dur)}</span></div><div class="tx">${esc(d.s)}</div>`;
+  d.innerHTML = `${htmlCita(d)}<div class="ab"><button class="pl${a.hay ? '' : ' no'}">▶</button><span class="on">${a.ondas.map((h) => `<i style="height:${Math.round(h * 100)}%"></i>`).join('')}</span><span class="du">${reloj2(a.dur)}</span></div><div class="tx">${esc(d.cuerpo)}</div>`;
 }
 function parar() {
   if (!sonando) return;
@@ -516,14 +597,21 @@ function mover(dy) {
   const veces = Math.min(6, Math.abs(n)), raton = term.modes.mouseTrackingMode !== 'none';
   manda({ t: 'in', d: (n > 0 ? (raton ? '\x1b[<64;5;5M' : '\x1b[A') : raton ? '\x1b[<65;5;5M' : '\x1b[B').repeat(veces) });
 }
-caja.addEventListener('touchstart', (e) => { cancelAnimationFrame(anima); y = y0 = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
+caja.addEventListener('touchstart', (e) => {
+  soltarDesliz(false);
+  const d = e.target.closest?.('#m>div');
+  if (e.touches.length === 1 && !completa && responde(d)) desliza = { d, x: e.touches[0].clientX, y: e.touches[0].clientY, va: false, n: 0 };
+  cancelAnimationFrame(anima); y = y0 = e.touches[0].clientY; vel = 0; resto = 0; cuando = e.timeStamp; }, { passive: true });
 caja.addEventListener('touchmove', (e) => {
   e.preventDefault();
+  if (deslizar(e)) return;
   const n = e.touches[0].clientY, dt = Math.max(1, e.timeStamp - cuando);
   vel = 0.7 * ((n - y) / dt) + 0.3 * vel;
   mover(n - y); y = n; cuando = e.timeStamp;
 }, { passive: false });
+caja.addEventListener('touchcancel', () => soltarDesliz(false));
 caja.addEventListener('touchend', (e) => {
+  if (soltarDesliz(true)) return;
   if (e.timeStamp - cuando > 60) return;
   let antes = performance.now();
   const paso = (a) => {

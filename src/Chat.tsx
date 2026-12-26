@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ExpoSpeechRecognitionModule as Voz, useSpeechRecognitionEvent } from 'expo-speech-recognition';
-import { AppState, BackHandler, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
+import { AppState, BackHandler, Image, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { elegir, nombreDe, nuevoN, subir, type Adjunto } from './archivos';
 import { audioBase64, audiosDe, borrarGrabacion, guardarAudio } from './audios';
@@ -21,6 +21,9 @@ const TECLAS: [string, string, string][] = [
 ];
 const borradores = new Map<string, string>();
 const adjuntos = new Map<string, Adjunto[]>();
+/** A qué se responde. cabeza: el primer renglón que lee Claude. */
+type Cita = { cabeza: string; de: string; s: string; img: string };
+const citas = new Map<string, Cita>();
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.SHORT);
 let letra = 12;
 
@@ -32,6 +35,9 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   vivo.current = listo;
   const [txt, setTxt] = useState(borradores.get(id) ?? '');
   const [adj, setAdj] = useState<Adjunto[]>(() => (adjuntos.get(id) ?? []).filter((a) => a.ruta));
+  const [cita, setCita] = useState<Cita | null>(citas.get(id) ?? null);
+  const ponCita = (c: Cita | null) => { if (c) citas.set(id, c); else citas.delete(id); setCita(c); };
+  const campo = useRef<ComponentRef<typeof TextInput>>(null);
   const quedan = useRef(adj);
   const ponAdj = (l: Adjunto[]) => { quedan.current = l; adjuntos.set(id, l); setAdj(l); };
   const [nombrar, setNombrar] = useState(false);
@@ -95,6 +101,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
       tam.current = { cols: m.cols, rows: m.rows };
       if (viendo.current) con.enviar({ t: 'tam', id, ...tam.current }); else ver();
     } else if (m.t === 'antes') con.enviar({ t: 'antes', id, hasta: m.hasta, todo: m.todo });
+    else if (m.t === 'responder') { ponCita({ cabeza: m.cabeza, de: m.de, s: m.s, img: m.img }); campo.current?.focus(); }
     else if (m.t === 'in') con.enviar({ t: 'in', id, d: m.d });
     else if (m.t === 'copiado') { await Clipboard.setStringAsync(m.s); aviso('Copiado'); }
     else if (m.t === 'abrir' && /^https?:\/\//.test(m.url)) Linking.openURL(m.url).catch(() => aviso('No se pudo abrir el enlace'));
@@ -109,10 +116,12 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   };
   const enviar = (dicho?: string) => {
     if (adj.some((a) => !a.ruta)) return aviso('Espera a que termine de subir');
-    const s = dicho ?? [txt.trimEnd(), ...adj.map((a) => a.ruta)].filter(Boolean).join('\n');
+    const lo = dicho ?? [txt.trimEnd(), ...adj.map((a) => a.ruta)].filter(Boolean).join('\n');
+    const s = cita && lo.trim() ? `${cita.cabeza}\n${lo}` : lo;
     // Que Claude lo lea enseguida, sin esperar a terminar; a una pregunta abierta o a una orden (/) le va un Enter normal.
     const ya = sesion?.estado !== 'waiting' && !s.startsWith('/');
     const ok = s.trim() ? con.enviar({ t: 'texto', id, s, ya }) : con.enviar({ t: 'in', id, d: '\r' });
+    if (ok && s !== lo) ponCita(null);
     if (dicho !== undefined) { if (!ok) { setTxt(dicho); aviso('Sin conexión con el PC: quedó escrito'); } }
     else if (ok) { setTxt(''); ponAdj([]); } else aviso('Sin conexión con el PC');
   };
@@ -262,6 +271,17 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
           ))}
         </ScrollView>
       )}
+      {cita && (
+        <View style={e.cita}>
+          <Icono n="responder" size={20} color={C.claude} />
+          {!!cita.img && <Image source={{ uri: cita.img }} style={e.mini} />}
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.claude, fontSize: 13, fontWeight: '600' }}>{cita.de}</Text>
+            <Text style={{ color: C.dim, fontSize: 14 }} numberOfLines={2}>{cita.s}</Text>
+          </View>
+          <Pressable onPress={() => ponCita(null)} hitSlop={12} accessibilityLabel="No responder a este mensaje"><Icono n="cerrar" size={20} color={C.dim} /></Pressable>
+        </View>
+      )}
       {grabando && (
         <View style={e.oido}>
           <Text style={{ color: oido ? C.text : C.dim, fontSize: 15 }} numberOfLines={6}>{oido || 'Te escucho…'}</Text>
@@ -278,7 +298,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
             </Text>
           </View>
         ) : (
-          <TextInput style={e.campo} value={txt} onChangeText={setTxt} placeholder="Escríbele a Claude" placeholderTextColor={C.dim} multiline autoCapitalize="sentences" />
+          <TextInput ref={campo} style={e.campo} value={txt} onChangeText={setTxt} placeholder="Escríbele a Claude" placeholderTextColor={C.dim} multiline autoCapitalize="sentences" />
         )}
         {txt.trim() || adj.length ? (
           <Pressable onPress={() => enviar()} accessibilityLabel="Enviar" style={({ pressed }) => [e.env, (pressed || !listo) && { opacity: 0.5 }]}><Icono n="enviar" color="#000" /></Pressable>
@@ -319,6 +339,8 @@ const e = StyleSheet.create({
   adj: { width: 36, height: 46, alignItems: 'center', justifyContent: 'center' },
   grab: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 46 },
   punto: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.mal },
+  cita: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 10, marginBottom: 8, backgroundColor: C.panel2, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 9, borderLeftWidth: 3, borderLeftColor: C.claude },
+  mini: { width: 40, height: 40, borderRadius: 6, backgroundColor: '#fff' },
   oido: { marginHorizontal: 10, marginBottom: 8, backgroundColor: C.panel2, borderRadius: 14, padding: 12, alignSelf: 'flex-end', maxWidth: '88%' },
   env: { width: 46, height: 46, borderRadius: 23, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' },
 });

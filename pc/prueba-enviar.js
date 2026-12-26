@@ -82,6 +82,30 @@ const hasta = async (f, que, ms = 30000) => { const t = Date.now(); for (;;) { c
     assert(x.error && !x.b64, JSON.stringify(o));
   }
   console.log('✓ baja igual, por partes, y solo lo que Claude mandó');
+
+  // Responder a una de dos imágenes: Claude sabe a cuál y abre la copia sin pedir permiso (los originales ya no están).
+  const zlib = require('zlib');
+  const png = (rgb) => {
+    const parte = (t, d) => { const x = Buffer.concat([Buffer.from(t), d]), r = Buffer.alloc(8 + x.length); r.writeUInt32BE(d.length); x.copy(r, 4); r.writeUInt32BE(zlib.crc32(x), 4 + x.length); return r; };
+    const cab = Buffer.from([0, 0, 0, 64, 0, 0, 0, 64, 8, 2, 0, 0, 0]);
+    return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), parte('IHDR', cab), parte('IDAT', zlib.deflateSync(Buffer.concat(Array(64).fill(Buffer.from([0, ...Array(64).fill(rgb).flat()]))))), parte('IEND', Buffer.alloc(0))]);
+  };
+  const aqui = fs.mkdtempSync(path.join(raiz, 'mando-prueba-')); // dentro de la carpeta del chat: Claude puede abrirlas sin permiso
+  process.on('exit', () => fs.rmSync(aqui, { recursive: true, force: true }));
+  const uno = path.join(aqui, 'uno.png'), dos = path.join(aqui, 'dos.png');
+  fs.writeFileSync(uno, png([255, 0, 0])); fs.writeFileSync(dos, png([0, 0, 255]));
+  enviar({ t: 'texto', id, s: `Mándame estas dos imágenes, sin abrirlas: ${uno.replace(/\\/g, '/')} y ${dos.replace(/\\/g, '/')}` });
+  const todos = () => m.filter((x) => x.t === 'hist').flatMap((x) => x.m);
+  const quieta = () => { assert(chat().estado !== 'waiting', 'pidió permiso'); return true; };
+  const roja = await hasta(() => quieta() && todos().some((x) => x.a?.n === 'dos.png') && todos().find((x) => x.a?.n === 'uno.png'), 'dos imágenes', 60000);
+  await hasta(() => chat().estado === 'idle', 'que termine', 60000);
+  fs.unlinkSync(uno); fs.unlinkSync(dos);
+  const van = todos().length, resp = `[Respondo a la imagen que me mandaste (3:05 p. m.): «uno.png» (mando-enviado ${roja.a.f})]\n¿De qué color es? Contesta solo el color.`;
+  enviar({ t: 'texto', id, s: resp, ya: true });
+  const dice = await hasta(() => quieta() && todos().slice(van).find((x) => x.r === 'a' && /roj|azul/i.test(x.s)), 'color', 60000);
+  assert(/roj/i.test(dice.s) && !/azul/i.test(dice.s), dice.s);
+  assert(todos().slice(van).some((x) => x.r === 'u' && x.s === resp), 'la cita llega cambiada: ' + JSON.stringify(todos().slice(van).filter((x) => x.r === 'u')));
+  console.log('✓ al responder a una imagen, Claude sabe cuál es y la vuelve a abrir');
   enviar({ t: 'cerrar', id });
   await hasta(() => m.some((x) => x.t === 'fin'), 'cierre');
 })().then(() => fin(), fin);

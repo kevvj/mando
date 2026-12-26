@@ -67,7 +67,7 @@ fs.mkdirSync(ARCHIVOS, { recursive: true });
 // Ajustes de los chats de Mando: leer esos archivos sin pedir permiso (--add-dir pregunta si se confía en la carpeta) y anotar el uso.
 const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
-  permissions: { allow: [`Read(//${ARCHIVOS.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`, `Bash(${enviados.ORDEN}:*)`] },
+  permissions: { allow: [...[ARCHIVOS, enviados.CARPETA].map((d) => `Read(//${d.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`), `Bash(${enviados.ORDEN}:*)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
   hooks: Object.fromEntries([['PermissionRequest', 'permiso.js'], ['SessionStart', 'instrucciones.js']].map(([cuando, f]) =>
     [cuando, [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, f).replace(/\\/g, '/')}"`, timeout: 15 }] }]])),
