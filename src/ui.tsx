@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, Easing, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Animated, BackHandler, Easing, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
 export const C = { bg: '#000000', panel: '#121212', panel2: '#1E1E1E', line: '#2A2A2A', text: '#FFFFFF', dim: '#8C8C8C', ok: '#4ADE80', aviso: '#FBBF24', mal: '#F87171', claude: '#D97757' };
@@ -25,10 +25,10 @@ export function Icono({ n, size = 22, color = C.text, w = 2 }: { n: keyof typeof
 }
 export const Logo = ({ size = 96 }: { size?: number }) => <Icono n="consola" size={size} w={2.4} />;
 
-export function Btn({ label, onPress, primary, style }: { label: string; onPress: () => void; primary?: boolean; style?: ViewStyle }) {
+export function Btn({ label, onPress, primary, peligro, style }: { label: string; onPress: () => void; primary?: boolean; peligro?: boolean; style?: ViewStyle }) {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [s.btn, primary && { backgroundColor: C.text }, style, pressed && { opacity: 0.6 }]}>
-      <Text numberOfLines={1} style={[s.btnText, primary && { color: C.bg }]}>{label}</Text>
+      <Text numberOfLines={1} style={[s.btnText, primary && { color: C.bg }, peligro && { color: C.mal }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -79,6 +79,25 @@ export function Menu({ items, onClose }: { items: { label: string; peligro?: boo
     </Pressable>
   );
 }
+/** En pantallas bajas (celular acostado o dividido) se desliza la hoja entera, y no solo una parte. */
+const useBaja = () => useWindowDimensions().height < 600;
+/** Ventana que sale desde abajo. Va dentro del área segura: un Modal se mete debajo de la barra de navegación. */
+export function Hoja({ atras, children }: { atras: () => void; children: ReactNode }) {
+  useAtras(atras);
+  useEffect(() => Keyboard.dismiss(), []);
+  return (
+    <View style={s.fondo} accessibilityViewIsModal onStartShouldSetResponder={() => true}>
+      <View style={s.hoja}>
+        {useBaja() ? <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 16 }} keyboardShouldPersistTaps="handled">{children}</ScrollView> : children}
+      </View>
+    </View>
+  );
+}
+/** La parte larga de una Hoja: se desliza sola para que los botones queden siempre a la vista. */
+export function Largo({ style, contentContainerStyle, ...p }: ScrollViewProps) {
+  return useBaja() ? <View style={[style, contentContainerStyle]}>{p.children as ReactNode}</View>
+    : <ScrollView {...p} style={[{ flexGrow: 0, flexShrink: 1 }, style]} contentContainerStyle={contentContainerStyle} />;
+}
 /** Pide un texto corto. */
 export function Pedir({ titulo, valor, onOk, onClose }: { titulo: string; valor: string; onOk: (s: string) => void; onClose: () => void }) {
   useAtras(onClose);
@@ -105,5 +124,6 @@ const s = StyleSheet.create({
   barFill: { height: 6, backgroundColor: C.text },
   fondo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000A', justifyContent: 'flex-end', zIndex: 10 },
   menu: { backgroundColor: C.panel, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 10, paddingBottom: 20 },
+  hoja: { backgroundColor: C.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, gap: 16, maxHeight: '96%', width: '100%', maxWidth: 600, alignSelf: 'center' },
   item: { paddingVertical: 16, paddingHorizontal: 24 },
 });

@@ -2,10 +2,10 @@ import { CryptoDigestAlgorithm, digest, getRandomBytes } from 'expo-crypto';
 import * as Local from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, ToastAndroid, View } from 'react-native';
+import { Pressable, Text, ToastAndroid, View } from 'react-native';
 import nacl from 'tweetnacl';
 import { con, type Aprobado, type PedidoAdmin } from './conexion';
-import { Btn, C } from './ui';
+import { Btn, C, Hoja, Largo } from './ui';
 
 // La llave que aprueba solo está aquí; el PC tiene la parte pública. Aprobar pide la huella o la clave de 4 números.
 type Guardado = { semilla: string; sal: string; pin: string; fallos: number; hasta: number };
@@ -27,13 +27,17 @@ let abrirPanel = () => {};
 export const abrirAdmin = () => abrirPanel();
 const hora = (ms: number) => { const d = new Date(ms); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const mandar = (o: object) => { if (!con.enviar(o)) aviso('Sin conexión con el PC'); };
-const confirmar = (titulo: string, texto: string, boton: string, f: () => void) => Alert.alert(titulo, texto, [{ text: 'Cancelar', style: 'cancel' }, { text: boton, style: 'destructive', onPress: f }]);
+type Pregunta = { titulo: string; texto: string; boton: string; f: () => void; peligro?: boolean };
+let preguntar = (_: Pregunta) => {};
+const confirmar = (titulo: string, texto: string, boton: string, f: () => void) => preguntar({ titulo, texto, boton, f, peligro: true });
 
 /** Abre la instalación en el PC, sin escribir nada allá. */
-const activarAdmin = () => Alert.alert('Aprobar cosas de administrador', 'Hazlo frente al PC: aquí creas una clave de 4 números y allá aceptas la ventana de Windows. Es una sola vez.', [
-  { text: 'Cancelar', style: 'cancel' },
-  { text: 'Empezar', onPress: () => { if (!con.enviar({ t: 'admin-instalar' })) aviso('Sin conexión con el PC'); } },
-]);
+const activarAdmin = (cerrar: () => void) => preguntar({
+  titulo: 'Aprobar cosas de administrador',
+  texto: 'Hazlo frente al PC: aquí creas una clave de 4 números y allá aceptas la ventana de Windows. Es una sola vez.',
+  boton: 'Empezar',
+  f: () => { cerrar(); mandar({ t: 'admin-instalar' }); },
+});
 
 const conHuella = async (promptMessage = 'Aprobar como administrador') => {
   try {
@@ -83,6 +87,7 @@ export default function Admin({ listo }: { listo: boolean }) {
   const [alta, setAlta] = useState<'' | 'pregunta' | 'crear' | 'repetir' | 'codigo'>('');
   const [clave, setClave] = useState(false);
   const [panel, setPanel] = useState<'' | 'menu' | 'aviso' | 'aprobado' | 'clave'>('');
+  const [pregunta, setPregunta] = useState<Pregunta | null>(null);
   const [activo, setActivo] = useState(false); // este celular ya tiene su llave
   const [aprobado, setAprobado] = useState<Aprobado[]>([]);
   const ajustes = useSyncExternalStore(con.alCambiar, () => con.ajustes);
@@ -106,10 +111,11 @@ export default function Admin({ listo }: { listo: boolean }) {
   }, []);
   useEffect(() => {
     abrirPanel = () => { setError(''); setPanel('menu'); leer().then((g) => setActivo(!!g), () => {}); };
-    return () => { abrirPanel = () => {}; };
+    preguntar = setPregunta;
+    return () => { abrirPanel = () => {}; preguntar = () => {}; };
   }, []);
   // Al reconectar, el PC manda otra vez lo pendiente.
-  useEffect(() => { if (!listo) { setCola([]); setPanel(''); setAlta((a) => (a === 'codigo' ? a : '')); } }, [listo]);
+  useEffect(() => { if (!listo) { setCola([]); setPanel(''); setPregunta(null); setAlta((a) => (a === 'codigo' ? a : '')); } }, [listo]);
   useEffect(() => { setClave(false); setError(''); }, [p?.nonce]);
 
   const una = async (f: () => Promise<void>) => {
@@ -139,7 +145,7 @@ export default function Admin({ listo }: { listo: boolean }) {
   });
   /** Lo delicado pide la huella, o la clave de 4 números. */
   const conPermiso = (desde: 'menu' | 'aviso', mensaje: string, f: () => void) => una(async () => {
-    if (!(await leer())) { setPanel(''); return activarAdmin(); }
+    if (!(await leer())) return activarAdmin(() => setPanel(''));
     if (await conHuella(mensaje)) return f();
     alAcertar.current = f; volver.current = desde;
     setError('');
@@ -164,89 +170,90 @@ export default function Admin({ listo }: { listo: boolean }) {
 
   const dejar = () => { if (alta !== 'codigo') con.enviar({ t: 'admin-alta-no' }); setAlta(''); };
 
-  if (!p && !alta && !panel) return null;
+  if (!p && !alta && !panel && !pregunta) return null;
   const renglones = p ? p.cmd.split('\n').length : 0;
   return (
-    <Modal transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (alta) dejar(); else if (p) setClave(false); else setPanel(panel === 'clave' ? volver.current : panel === 'menu' ? '' : 'menu'); }}>
-      <View style={{ flex: 1, backgroundColor: '#000C', justifyContent: 'flex-end' }}>
-        <View style={{ backgroundColor: C.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 22, paddingBottom: 34, gap: 16, maxHeight: '92%' }}>
-          {alta === 'pregunta' ? (<>
-            <Text style={tit}>¿Aprobar cosas de administrador desde este celular?</Text>
-            <Text style={sub}>Cuando Claude necesite permiso de administrador en el PC, verás aquí el comando y lo apruebas con tu huella o con una clave de 4 números que vas a crear ahora.</Text>
-            <Btn primary label="Crear la clave" onPress={() => setAlta('crear')} />
-            <Btn label="Ahora no" onPress={dejar} />
-          </>) : alta === 'crear' || alta === 'repetir' ? (
-            <Teclado key={alta} titulo={alta === 'crear' ? 'Crea una clave de 4 números' : 'Repite la clave'} error={error} onPin={crear} />
-          ) : alta === 'codigo' ? (<>
-            <Text style={tit}>Compara este código en el PC</Text>
-            <Text style={{ color: C.aviso, fontSize: 28, fontWeight: '700', textAlign: 'center', letterSpacing: 2 }}>{codigo}</Text>
-            <Text style={sub}>Acepta el permiso de administrador en el PC. Si el código es igual, responde que sí allá. Si es distinto, cancela.</Text>
-            <Btn primary label="Entendido" onPress={() => setAlta('')} />
-          </>) : !p ? (
-            panel === 'aviso' ? (<>
-              <Text style={tit}>¿Que Claude deje de pedir permiso?</Text>
-              <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}>
-                <Text style={sub}>Vale para todos los chats de Mando en {con.pc || 'este PC'}, también los que ya están abiertos.</Text>
-                <Text style={{ color: C.aviso, fontSize: 14, lineHeight: 21 }}>{'• Podrá ejecutar comandos, y cambiar o borrar archivos, sin preguntarte.\n• Un error suyo, o instrucciones escondidas en una página o archivo que lea, se ejecutarían sin que las veas.\n• Lo que borre o publique puede no tener vuelta atrás.'}</Text>
-                <Text style={sub}>{'Te seguirá preguntando:\n• Lo de administrador de Windows, con tu huella o clave.\n• Sus dudas y sus planes: eso lo decides tú.\n• Lo que tengas prohibido en tus ajustes de Claude sigue prohibido.\n\nTodo lo que se apruebe solo queda anotado y lo ves en «Lo que se aprobó solo». Lo apagas cuando quieras.'}</Text>
-              </ScrollView>
-              <Btn primary label="Activar por 1 hora" onPress={() => sinPermisos(1)} />
-              <Btn label="Activar por 8 horas" onPress={() => sinPermisos(8)} />
-              <Btn label="Activar hasta que lo apague" onPress={() => sinPermisos(-1)} />
-              <Btn label="Cancelar" onPress={() => setPanel('menu')} />
-            </>) : panel === 'clave' ? (<>
-              <Teclado titulo="Tu clave de 4 números" error={error} onPin={claveDelPanel} />
-              <Btn label="Volver" onPress={() => setPanel(volver.current)} />
-            </>) : panel === 'aprobado' ? (<>
-              <Text style={tit}>Lo que se aprobó solo</Text>
-              <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 12 }}>
-                {aprobado.length ? aprobado.map((x, i) => (
-                  <View key={i}>
-                    <Text style={{ color: C.dim, fontSize: 12 }}>{new Date(x.c).getDate()}/{new Date(x.c).getMonth() + 1} {hora(x.c)} · {x.d} · {x.h}</Text>
-                    <Text selectable style={{ color: C.text, fontFamily: 'monospace', fontSize: 13 }}>{x.q}</Text>
-                  </View>
-                )) : <Text style={sub}>Todavía nada.</Text>}
-              </ScrollView>
-              <Btn label="Volver" onPress={() => setPanel('menu')} />
-            </>) : (<>
-              <Text style={tit}>Administrador</Text>
-              <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 10 }}>
-                {con.version < 6 && <Text style={sub}>El PC todavía no se actualiza: por ahora solo está la primera opción.</Text>}
-                <Btn label={activo ? 'Autorizar otra vez este celular' : 'Aprobar cosas de administrador'} onPress={() => { setPanel(''); activarAdmin(); }} />
-                {con.version >= 6 && (<>
-                  {ajustes.sinPermisos ? (<>
-                    <Text style={{ color: C.aviso, fontSize: 14, textAlign: 'center' }}>Claude no está pidiendo permisos {ajustes.sinPermisos < 0 ? '(sin límite)' : `hasta las ${hora(ajustes.sinPermisos)}`}</Text>
-                    <Btn primary label="Volver a pedir permisos" onPress={() => mandar({ t: 'sin-permisos', horas: 0 })} />
-                  </>) : <Btn label="No pedir permisos" onPress={() => setPanel('aviso')} />}
-                  <Btn label="Lo que se aprobó solo" onPress={() => { mandar({ t: 'aprobado' }); setPanel('aprobado'); }} />
-                  <Btn label="Detener todos los chats" onPress={() => confirmar('¿Detener todos los chats?', 'Claude deja lo que esté haciendo en cada uno (no se cierran) y vuelve a pedir permisos.', 'Detener', () => mandar({ t: 'orden', que: 'detener' }))} />
-                  <Btn label="Bloquear el PC" onPress={() => { mandar({ t: 'orden', que: 'bloquear' }); aviso('PC bloqueado. Claude sigue trabajando'); }} />
-                  <Btn label="Reiniciar Mando" onPress={() => { mandar({ t: 'orden', que: 'reiniciar' }); aviso('Se reinicia cuando todos los chats terminen'); }} />
-                  {ajustes.apaga ? <Btn primary label="Cancelar el apagado" onPress={() => mandar({ t: 'orden', que: 'no-apagar' })} />
-                    : <Btn label="Apagar el PC" onPress={() => {
-                      const n = con.sesiones.filter((s) => s.estado !== 'idle').length;
-                      confirmar('¿Apagar el PC?', `${n ? `Hay ${n} ${n > 1 ? 'chats' : 'chat'} sin terminar. ` : ''}Se pierde lo que no esté guardado, y no podrás prenderlo desde aquí. Tienes 1 minuto para cancelar.`, 'Apagar', () => { conPermiso('menu', 'Apagar el PC', () => mandar({ t: 'orden', que: 'apagar' })); });
-                    }} />}
-                </>)}
-              </ScrollView>
-              <Btn label="Cerrar" onPress={() => setPanel('')} />
-            </>)
-          ) : clave ? (<>
-            <Teclado titulo="Tu clave de 4 números" error={error} onPin={conClave(p)} />
-            <Btn label="Volver" onPress={() => setClave(false)} />
-          </>) : (<>
-            <Text style={tit}>Claude pide permiso de administrador</Text>
-            <Text style={sub}>{p.titulo} · {p.cwd}</Text>
-            <ScrollView style={{ flexGrow: 0, flexShrink: 1, backgroundColor: C.bg, borderRadius: 12 }} contentContainerStyle={{ padding: 14 }} persistentScrollbar>
-              <Text selectable style={{ color: C.text, fontFamily: 'monospace', fontSize: 13, lineHeight: 19 }}>{p.cmd}</Text>
-            </ScrollView>
-            <Text style={{ color: C.aviso, fontSize: 13 }}>{renglones > 1 ? `Son ${renglones} renglones: léelos todos. ` : ''}Puede cambiar cualquier cosa del PC. Aprueba solo si sabes qué hace.</Text>
-            <Btn primary label="Aprobar" onPress={() => aprobar(p)} />
-            <Btn label="Rechazar" onPress={() => rechazar(p)} />
-          </>)}
-        </View>
-      </View>
-    </Modal>
+    <Hoja atras={() => { if (alta) dejar(); else if (p) setClave(false); else if (pregunta) setPregunta(null); else setPanel(panel === 'clave' ? volver.current : panel === 'menu' ? '' : 'menu'); }}>
+      {alta === 'pregunta' ? (<>
+        <Text style={tit}>¿Aprobar cosas de administrador desde este celular?</Text>
+        <Text style={sub}>Cuando Claude necesite permiso de administrador en el PC, verás aquí el comando y lo apruebas con tu huella o con una clave de 4 números que vas a crear ahora.</Text>
+        <Btn primary label="Crear la clave" onPress={() => setAlta('crear')} />
+        <Btn label="Ahora no" onPress={dejar} />
+      </>) : alta === 'crear' || alta === 'repetir' ? (
+        <Teclado key={alta} titulo={alta === 'crear' ? 'Crea una clave de 4 números' : 'Repite la clave'} error={error} onPin={crear} />
+      ) : alta === 'codigo' ? (<>
+        <Text style={tit}>Compara este código en el PC</Text>
+        <Text style={{ color: C.aviso, fontSize: 28, fontWeight: '700', textAlign: 'center', letterSpacing: 2 }}>{codigo}</Text>
+        <Text style={sub}>Acepta el permiso de administrador en el PC. Si el código es igual, responde que sí allá. Si es distinto, cancela.</Text>
+        <Btn primary label="Entendido" onPress={() => setAlta('')} />
+      </>) : !p && pregunta ? (<>
+        <Text style={tit}>{pregunta.titulo}</Text>
+        <Text style={sub}>{pregunta.texto}</Text>
+        <Btn primary={!pregunta.peligro} peligro={pregunta.peligro} label={pregunta.boton} onPress={() => { setPregunta(null); pregunta.f(); }} />
+        <Btn label="Cancelar" onPress={() => setPregunta(null)} />
+      </>) : !p ? (
+        panel === 'aviso' ? (<>
+          <Text style={tit}>¿Que Claude deje de pedir permiso?</Text>
+          <Largo contentContainerStyle={{ gap: 12 }}>
+            <Text style={sub}>Vale para todos los chats de Mando en {con.pc || 'este PC'}, también los que ya están abiertos.</Text>
+            <Text style={{ color: C.aviso, fontSize: 14, lineHeight: 21 }}>{'• Podrá ejecutar comandos, y cambiar o borrar archivos, sin preguntarte.\n• Un error suyo, o instrucciones escondidas en una página o archivo que lea, se ejecutarían sin que las veas.\n• Lo que borre o publique puede no tener vuelta atrás.'}</Text>
+            <Text style={sub}>{'Te seguirá preguntando:\n• Lo de administrador de Windows, con tu huella o clave.\n• Sus dudas y sus planes: eso lo decides tú.\n• Lo que tengas prohibido en tus ajustes de Claude sigue prohibido.\n\nTodo lo que se apruebe solo queda anotado y lo ves en «Lo que se aprobó solo». Lo apagas cuando quieras.'}</Text>
+          </Largo>
+          <Btn primary label="Activar por 1 hora" onPress={() => sinPermisos(1)} />
+          <Btn label="Activar por 8 horas" onPress={() => sinPermisos(8)} />
+          <Btn label="Activar hasta que lo apague" onPress={() => sinPermisos(-1)} />
+          <Btn label="Cancelar" onPress={() => setPanel('menu')} />
+        </>) : panel === 'clave' ? (<>
+          <Teclado titulo="Tu clave de 4 números" error={error} onPin={claveDelPanel} />
+          <Btn label="Volver" onPress={() => setPanel(volver.current)} />
+        </>) : panel === 'aprobado' ? (<>
+          <Text style={tit}>Lo que se aprobó solo</Text>
+          <Largo contentContainerStyle={{ gap: 12 }}>
+            {aprobado.length ? aprobado.map((x, i) => (
+              <View key={i}>
+                <Text style={{ color: C.dim, fontSize: 12 }}>{new Date(x.c).getDate()}/{new Date(x.c).getMonth() + 1} {hora(x.c)} · {x.d} · {x.h}</Text>
+                <Text selectable style={{ color: C.text, fontFamily: 'monospace', fontSize: 13 }}>{x.q}</Text>
+              </View>
+            )) : <Text style={sub}>Todavía nada.</Text>}
+          </Largo>
+          <Btn label="Volver" onPress={() => setPanel('menu')} />
+        </>) : (<>
+          <Text style={tit}>Administrador</Text>
+          <Largo contentContainerStyle={{ gap: 10 }}>
+            {con.version < 6 && <Text style={sub}>El PC todavía no se actualiza: por ahora solo está la primera opción.</Text>}
+            <Btn label={activo ? 'Autorizar otra vez este celular' : 'Aprobar cosas de administrador'} onPress={() => activarAdmin(() => setPanel(''))} />
+            {con.version >= 6 && (<>
+              {ajustes.sinPermisos ? (<>
+                <Text style={{ color: C.aviso, fontSize: 14, textAlign: 'center' }}>Claude no está pidiendo permisos {ajustes.sinPermisos < 0 ? '(sin límite)' : `hasta las ${hora(ajustes.sinPermisos)}`}</Text>
+                <Btn primary label="Volver a pedir permisos" onPress={() => mandar({ t: 'sin-permisos', horas: 0 })} />
+              </>) : <Btn label="No pedir permisos" onPress={() => setPanel('aviso')} />}
+              <Btn label="Lo que se aprobó solo" onPress={() => { mandar({ t: 'aprobado' }); setPanel('aprobado'); }} />
+              <Btn label="Detener todos los chats" onPress={() => confirmar('¿Detener todos los chats?', 'Claude deja lo que esté haciendo en cada uno (no se cierran) y vuelve a pedir permisos.', 'Detener', () => mandar({ t: 'orden', que: 'detener' }))} />
+              <Btn label="Bloquear el PC" onPress={() => { mandar({ t: 'orden', que: 'bloquear' }); aviso('PC bloqueado. Claude sigue trabajando'); }} />
+              <Btn label="Reiniciar Mando" onPress={() => { mandar({ t: 'orden', que: 'reiniciar' }); aviso('Se reinicia cuando todos los chats terminen'); }} />
+              {ajustes.apaga ? <Btn primary label="Cancelar el apagado" onPress={() => mandar({ t: 'orden', que: 'no-apagar' })} />
+                : <Btn label="Apagar el PC" onPress={() => {
+                  const n = con.sesiones.filter((s) => s.estado !== 'idle').length;
+                  confirmar('¿Apagar el PC?', `${n ? `Hay ${n} ${n > 1 ? 'chats' : 'chat'} sin terminar. ` : ''}Se pierde lo que no esté guardado, y no podrás prenderlo desde aquí. Tienes 1 minuto para cancelar.`, 'Apagar', () => { conPermiso('menu', 'Apagar el PC', () => mandar({ t: 'orden', que: 'apagar' })); });
+                }} />}
+            </>)}
+          </Largo>
+          <Btn label="Cerrar" onPress={() => setPanel('')} />
+        </>)
+      ) : clave ? (<>
+        <Teclado titulo="Tu clave de 4 números" error={error} onPin={conClave(p)} />
+        <Btn label="Volver" onPress={() => setClave(false)} />
+      </>) : (<>
+        <Text style={tit}>Claude pide permiso de administrador</Text>
+        <Text style={sub}>{p.titulo} · {p.cwd}</Text>
+        <Largo style={{ backgroundColor: C.bg, borderRadius: 12 }} contentContainerStyle={{ padding: 14 }} persistentScrollbar>
+          <Text selectable style={{ color: C.text, fontFamily: 'monospace', fontSize: 13, lineHeight: 19 }}>{p.cmd}</Text>
+        </Largo>
+        <Text style={{ color: C.aviso, fontSize: 13 }}>{renglones > 1 ? `Son ${renglones} renglones: léelos todos. ` : ''}Puede cambiar cualquier cosa del PC. Aprueba solo si sabes qué hace.</Text>
+        <Btn primary label="Aprobar" onPress={() => aprobar(p)} />
+        <Btn label="Rechazar" onPress={() => rechazar(p)} />
+      </>)}
+    </Hoja>
   );
 }
 const tit = { color: C.text, fontSize: 18, fontWeight: '700' } as const, sub = { color: C.dim, fontSize: 14, lineHeight: 20 } as const;
