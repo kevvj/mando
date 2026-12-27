@@ -1,6 +1,12 @@
 // En batería: el PC a toda velocidad mientras algún Claude trabaja, y en ahorro cuando no hay ninguno.
 // Solo si config.json dice "energia": true (cambia el plan de energía de Windows). Enchufado no cambia nada.
+const fs = require('fs');
+const path = require('path');
 const { execFile } = require('child_process');
+
+/** Mientras exista este archivo no se ahorra nada: ni baja la velocidad ni se suspende (para jugar, por ejemplo). Vale al instante. */
+const PAUSA = path.join(process.env.MANDO_DIR || path.join(process.env.LOCALAPPDATA || '', 'Mando'), 'sin-ahorro');
+const enPausa = () => fs.existsSync(PAUSA);
 
 const AJUSTES = [ // [grupo, ajuste, trabajando, quieto]
   ['SUB_PROCESSOR', 'PERFBOOSTMODE', 2, 0], // turbo
@@ -12,14 +18,14 @@ const TRABAJA = ['busy', 'shell'];
 
 const powercfg = (args) => new Promise((ok, mal) => execFile('powercfg.exe', args, { windowsHide: true, timeout: 15000 }, (e) => (e ? mal(e) : ok())));
 
-function vigilar(activas, log, { correr = powercfg, espera = ESPERA, cada = 3000 } = {}) {
+function vigilar(activas, log, { correr = powercfg, espera = ESPERA, cada = 3000, pausa = enPausa } = {}) {
   let puesto = null, ultimo = 0, ocupado = false;
   const mirar = async () => {
     if (ocupado) return;
     ocupado = true;
     try {
       const ya = Date.now();
-      const trabaja = [...(await activas()).values()].some((x) => TRABAJA.includes(x.estado));
+      const trabaja = pausa() || [...(await activas()).values()].some((x) => TRABAJA.includes(x.estado));
       if (trabaja) ultimo = ya;
       const pleno = trabaja || ya - ultimo < espera;
       if (pleno === puesto) return;
@@ -32,4 +38,4 @@ function vigilar(activas, log, { correr = powercfg, espera = ESPERA, cada = 3000
   mirar();
   return setInterval(mirar, cada);
 }
-module.exports = { vigilar, AJUSTES };
+module.exports = { vigilar, AJUSTES, enPausa };

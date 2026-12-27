@@ -19,6 +19,7 @@ const casos = [
   ['si alguien lo está usando, no', 30, () => ({ quieto: 5e3 }), []],
   ['con poca batería no espera al chat', 5, () => ({ trabaja: true, bateria: 18 }), [2, 4]],
   ['con poca batería, pero en uso, no', 30, () => ({ trabaja: true, bateria: 18, quieto: 5e3 }), []],
+  ['en pausa nunca, y al quitarla vuelve a contar', 35, (m) => ({ pausa: m <= 20, bateria: m <= 20 ? 15 : 80 }), [30]],
 ];
 for (const [n, min, f, debe] of casos) { assert.deepEqual(correr({}, 1e12, min, f), debe, n); console.log('✓', n); }
 const e = {};

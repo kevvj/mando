@@ -2,6 +2,7 @@
 // Solo si config.json dice "suspender": MINUTOS. Suspendido, el celular no se puede conectar.
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const { enPausa } = require('./energia');
 
 const TRABAJA = ['busy', 'shell'];
 const BAJA = 20; // % en el que ya no espera a que los chats terminen: en pausa se conservan, hibernado o apagado no vuelve solo
@@ -9,11 +10,11 @@ const RATO = 120e3; // recién despierto o recién tocado no se suspende
 const SALTO = 95e3; // si pasó más que esto entre dos miradas, el PC estaba dormido
 
 /** Dice si toca suspender. `e` guarda lo que hay que recordar de una vez a otra. */
-function decidir(e, { ya, cargador, quieto, bateria, trabaja }, minutos) {
-  if (cargador || !e.antes || ya - e.antes > SALTO) e.desde = e.despierto = ya;
+function decidir(e, { ya, cargador, quieto, bateria, trabaja, pausa }, minutos) {
+  if (cargador || pausa || !e.antes || ya - e.antes > SALTO) e.desde = e.despierto = ya;
   if (trabaja) e.desde = ya;
   e.antes = ya;
-  if (cargador) return false;
+  if (cargador || pausa) return false;
   const espera = minutos * 60e3;
   const toca = (ya - e.desde >= espera && quieto >= espera) || (bateria <= BAJA && quieto >= RATO && ya - e.despierto >= RATO);
   if (toca) e.desde = e.despierto = ya;
@@ -43,7 +44,7 @@ function vigilar(activas, minutos, log) {
   mirar(async (l) => {
     try {
       const trabaja = [...(await activas()).values()].some((x) => TRABAJA.includes(x.estado));
-      if (!decidir(e, { ...l, ya: Date.now(), trabaja }, minutos)) return;
+      if (!decidir(e, { ...l, ya: Date.now(), trabaja, pausa: enPausa() }, minutos)) return;
       log('suspender: sin cargador, batería en', l.bateria + ' %');
       correr('dormir').catch(() => {}); // se congela con el PC: al despertar puede decir que tardó demasiado
     } catch (x) { log('suspender:', x.message); }
