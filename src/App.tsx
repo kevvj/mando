@@ -173,7 +173,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
         ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} carga={setCarga} />
         : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} carga={setCarga} halando={setHalando} />}
       <Admin listo={listo} />
-      <Credenciales listo={listo} />
+      <Credenciales />
     </View>
   );
 }

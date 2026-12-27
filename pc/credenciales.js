@@ -1,6 +1,7 @@
 // Correo y contraseña que el usuario pone desde el celular: Mando los escribe en el campo donde está el cursor y Claude nunca los ve.
 // Solo viven en la memoria de este programa, unos minutos. No se anotan en ningún registro ni salen por la orden que usa Claude.
 const path = require('path');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 
 const CAMPOS = { correo: 'correo o usuario', clave: 'contraseña', codigo: 'código' };
@@ -8,7 +9,6 @@ const DURA = 10 * 60e3, ESPERA = 60 * 60e3, MAX = 500;
 const ORDEN = `node '${path.join(__dirname, 'pestana.js').replace(/\\/g, '/')}' credenciales`;
 const pedidos = new Map(); // n -> lo que espera respuesta del celular
 const dadas = new Map(); // chat -> { sitio, programa, valores, reloj }
-let sig = 0;
 
 /** El que mira y escribe en Windows. Lo secreto va por la entrada, nunca en la línea de comandos (que otros programas pueden ver). */
 let windows = (modo, ventana, datos) => new Promise((ok) => {
@@ -31,7 +31,8 @@ function olvidar(id) { const d = dadas.get(id); if (d) { clearTimeout(d.reloj); 
 /** Pregunta en el celular. El programa y el sitio son los que Windows dice que tienen el cursor, no los que diga Claude. */
 function pedir({ id, sitio, campos, ventana, titulo }, responder, difunde, cambio) {
   let hecho = false;
-  const p = { n: ++sig, id, sitio: String(sitio || '').replace(/\s+/g, ' ').trim().slice(0, 60), titulo, campos: [...new Set(campos)] };
+  const p = { n: crypto.randomInt(2 ** 40), // al azar: tras un reinicio, lo que quedó escrito en el celular no puede irse a otro pedido
+    id, sitio: String(sitio || '').replace(/\s+/g, ' ').trim().slice(0, 60), titulo, campos: [...new Set(campos)] };
   const fin = (r) => {
     if (hecho) return;
     hecho = true;
