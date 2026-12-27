@@ -25,4 +25,7 @@ export function alTocarAviso(f: (d: { id: string; titulo: string; ruta: string }
   const s = Mando.addListener('tocada', mirar);
   return () => s.remove();
 }
+/** Avisos sin sonido ni vibración; null si la app instalada todavía no lo sabe hacer. */
+export const avisosCallados = () => { try { return Mando?.callados?.() ?? null; } catch { return null; } };
+export const callarAvisos = (si: boolean) => { try { Mando?.callar?.(si); } catch {} };
 export const noAvisar = () => { try { Mando?.dejar?.(); } catch {} };

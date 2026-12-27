@@ -16,6 +16,8 @@ type Native = {
   vigilar?(url: string, clave: string, lista: string): void;
   viendo?(id: string): void;
   dejar?(): void;
+  callados?(): boolean;
+  callar?(si: boolean): void;
   destino?(): { id: string; titulo: string; ruta: string } | null;
   addListener(evento: 'tocada', f: () => void): { remove(): void };
   installError(): string | null;

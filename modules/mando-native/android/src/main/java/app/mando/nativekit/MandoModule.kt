@@ -112,6 +112,8 @@ class MandoModule : Module() {
       if (id.isNotEmpty()) ctx.getSystemService(android.app.NotificationManager::class.java).cancel(id, 1)
     }
     Function("dejar") { Avisos.parar(ctx) }
+    Function("callados") { Avisos.callados(ctx) }
+    Function("callar") { si: Boolean -> Avisos.callar(ctx, si) }
     Function("installError") { SelfUpdate.lastError }
     AsyncFunction("installApk") { path: String ->
       SelfUpdate.lastError = null

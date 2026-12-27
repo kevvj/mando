@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Animated, Easing, FlatList, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, FlatList, PanResponder, Pressable, StyleSheet, Text, ToastAndroid, View } from 'react-native';
 import { abrirAdmin } from './Admin';
+import { avisosCallados, callarAvisos } from './avisos';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
 import Muneco from './Muneco';
 import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
@@ -8,6 +9,16 @@ import { appVersion, avanceFondo } from './update';
 
 export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok], shell: ['En segundo plano', C.dim] };
 const cache = new Map<string, Carpeta>();
+
+/** Silenciar los avisos o devolverles el sonido. */
+function menuSonido() {
+  const callados = avisosCallados();
+  if (callados === null) return [];
+  return [{ label: callados ? 'Activar sonido de notificaciones' : 'Silenciar notificaciones', onPress: () => {
+    callarAvisos(!callados);
+    ToastAndroid.show(callados ? 'Las notificaciones vuelven a sonar' : 'Las notificaciones ya no suenan', ToastAndroid.SHORT);
+  } }];
+}
 
 type Props = {
   ruta: string; sesiones: Sesion[]; listo: boolean; abriendo: boolean;
@@ -93,7 +104,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         { label: 'Cerrar pestaña', peligro: true, onPress: () => confirmarCierre(() => { con.enviar({ t: 'cerrar', id: de.id }); }) },
       ]} />}
       {nombrar && <Pedir titulo="Nombre de la pestaña" valor={nombrar.titulo} onClose={() => setNombrar(null)} onOk={(s) => { con.enviar({ t: 'nombre', id: nombrar.id, s }); }} />}
-      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, ...(listo && con.version >= 5 ? [{ label: con.ajustes.sinPermisos ? 'Administrador · sin pedir permisos' : 'Administrador', onPress: abrirAdmin }] : []), { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
+      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, ...(listo && con.version >= 5 ? [{ label: con.ajustes.sinPermisos ? 'Administrador · sin pedir permisos' : 'Administrador', onPress: abrirAdmin }] : []), ...menuSonido(), { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
     </View>
   );
 }

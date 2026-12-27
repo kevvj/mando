@@ -35,6 +35,11 @@ import org.json.JSONObject
 /** Vive solo mientras Claude trabaja: escucha al PC por el relé, avisa cuando termina o necesita algo y manda lo que se conteste ahí mismo. */
 class Avisos : Service() {
   companion object {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("mando_avisos", Context.MODE_PRIVATE)
+    /** Los avisos salen igual, pero sin sonido ni vibración. */
+    fun callados(ctx: Context) = prefs(ctx).getBoolean("callados", false)
+    fun callar(ctx: Context, si: Boolean) = prefs(ctx).edit().putBoolean("callados", si).apply()
+
     private const val FIJA = 4701
     private const val MAX_MS = 5 * 60 * 60_000L
     private const val ENVIAR_MS = 60_000L
@@ -97,6 +102,8 @@ class Avisos : Service() {
     val nm = getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(NotificationChannel("trabajando", "Claude trabajando", NotificationManager.IMPORTANCE_LOW))
     nm.createNotificationChannel(NotificationChannel("avisos", "Claude terminó o te necesita", NotificationManager.IMPORTANCE_HIGH))
+    // Android no deja cambiarle el sonido a un canal ya creado: sin sonido es otro canal. También sale arriba.
+    nm.createNotificationChannel(NotificationChannel("avisos-callados", "Claude terminó o te necesita (sin sonido)", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null); enableVibration(false) })
     val n = fija(if (vivo) antes else i?.getStringExtra("lista")?.let { leer(it) } ?: emptyMap())
     if (Build.VERSION.SDK_INT >= 29) startForeground(FIJA, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(FIJA, n)
     if (i == null) {
@@ -257,7 +264,7 @@ class Avisos : Service() {
     // Con ese chat a la vista ya se está viendo.
     val p = ActivityManager.RunningAppProcessInfo().also { ActivityManager.getMyMemoryState(it) }
     if (p.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND && viendo == id) return
-    val n = armar("avisos", titulo, resumen.ifEmpty { s.titulo }).setAutoCancel(true).setSilent(callada).setContentIntent(alChat(id.hashCode(), if (abierto) id else "", s))
+    val n = armar(canal(), titulo, resumen.ifEmpty { s.titulo }).setAutoCancel(true).setSilent(callada).setContentIntent(alChat(id.hashCode(), if (abierto) id else "", s))
     // Con resumen, el nombre del chat pasa al encabezado; al desplegarla se lee completo.
     if (resumen.isNotEmpty()) n.setSubText(s.titulo).setStyle(NotificationCompat.BigTextStyle().bigText(resumen))
     acciones.forEach { n.addAction(it) }
@@ -346,16 +353,18 @@ class Avisos : Service() {
 
   /** Reemplaza el aviso contestado (si no, Android deja el campo girando) y se quita solo. */
   private fun estado(e: Envio, titulo: String, ms: Long) {
-    val n = armar("avisos", titulo, e.dicho).setSubText(e.s.titulo).setContentIntent(alChat(e.id.hashCode(), e.id, e.s)).setSilent(true).setTimeoutAfter(ms).build()
+    val n = armar(canal(), titulo, e.dicho).setSubText(e.s.titulo).setContentIntent(alChat(e.id.hashCode(), e.id, e.s)).setSilent(true).setTimeoutAfter(ms).build()
     getSystemService(NotificationManager::class.java).notify(e.id, 1, n)
   }
+
+  private fun canal() = if (callados(this)) "avisos-callados" else "avisos"
 
   private fun armar(canal: String, titulo: String, texto: String): NotificationCompat.Builder {
     return NotificationCompat.Builder(this, canal)
       .setSmallIcon(R.drawable.mando_aviso)
       .setContentTitle(titulo)
       .setContentText(texto)
-      .setPriority(if (canal == "avisos") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
+      .setPriority(if (canal == "trabajando") NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
       .setContentIntent(tocar(0) {})
   }
 
