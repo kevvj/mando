@@ -11,7 +11,8 @@ import { con, type Sesion } from './conexion';
 import html from './consola/html';
 import { ESTADO } from './Explorador';
 import Muneco from './Muneco';
-import { C, confirmarCierre, Icono, Menu, Pedir } from './ui';
+import { cerrarPestana } from './cerrar';
+import { C, Icono, Menu, Pedir } from './ui';
 
 // [texto, lo que se manda a la consola, descripción]
 const TECLAS: [string, string, string][] = [
@@ -320,7 +321,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         { label: 'Letra más pequeña', onPress: () => zoom(-1) },
         { label: 'Copiar lo que se ve', onPress: () => pasar({ t: 'copiar' }) },
         { label: 'Copiar todo', onPress: () => pasar({ t: 'copiar', todo: true }) },
-        { label: 'Cerrar pestaña', peligro: true, onPress: () => confirmarCierre(() => { con.enviar({ t: 'cerrar', id }); }) },
+        cerrarPestana(id),
       ]} />}
       {nombrar && <Pedir titulo="Nombre de la pestaña" valor={sesion?.titulo ?? titulo} onClose={() => setNombrar(false)} onOk={(s) => { con.enviar({ t: 'nombre', id, s }); }} />}
     </View>

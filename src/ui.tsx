@@ -67,14 +67,14 @@ function useAtras(cerrar: () => void) {
   useEffect(() => { const s = BackHandler.addEventListener('hardwareBackPress', () => { f.current(); return true; }); return () => s.remove(); }, []);
 }
 /** Menú sencillo que sale desde abajo. */
-export function Menu({ items, onClose }: { items: { label: string; peligro?: boolean; onPress: () => void }[]; onClose: () => void }) {
+export function Menu({ items, onClose }: { items: { label: string; peligro?: boolean; bloqueada?: boolean; onPress: () => void }[]; onClose: () => void }) {
   useAtras(onClose);
   return (
     <Pressable style={s.fondo} onPress={onClose}>
       <View style={s.menu}>
         {items.map((i) => (
-          <Pressable key={i.label} style={({ pressed }) => [s.item, pressed && { backgroundColor: C.panel2 }]} onPress={() => { onClose(); i.onPress(); }}>
-            <Text style={{ color: i.peligro ? C.mal : C.text, fontSize: 16 }}>{i.label}</Text>
+          <Pressable key={i.label} disabled={i.bloqueada} style={({ pressed }) => [s.item, i.bloqueada && { opacity: 0.4 }, pressed && { backgroundColor: C.panel2 }]} onPress={() => { onClose(); i.onPress(); }}>
+            <Text style={{ color: i.peligro && !i.bloqueada ? C.mal : C.text, fontSize: 16 }}>{i.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -116,7 +116,7 @@ export function Pedir({ titulo, valor, onOk, onClose }: { titulo: string; valor:
     </Pressable>
   );
 }
-export const confirmarCierre = (onOk: () => void) => Alert.alert('¿Cerrar la pestaña?', 'También se cierra en el PC. Si Claude está trabajando, se detiene. La conversación queda guardada.', [
+export const confirmarCierre = (onOk: () => void) => Alert.alert('¿Cerrar la pestaña?', 'También se cierra en el PC. La conversación queda guardada.', [
   { text: 'Cancelar', style: 'cancel' }, { text: 'Cerrar', style: 'destructive', onPress: onOk },
 ]);
 const s = StyleSheet.create({

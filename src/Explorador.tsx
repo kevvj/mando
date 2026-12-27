@@ -4,7 +4,8 @@ import { abrirAdmin } from './Admin';
 import { avisosCallados, callarAvisos } from './avisos';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
 import Muneco from './Muneco';
-import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
+import { cerrarPestana } from './cerrar';
+import { Barra, Btn, C, Icono, Menu, Pedir } from './ui';
 import { appVersion, avanceFondo } from './update';
 
 export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok], shell: ['En segundo plano', C.dim] };
@@ -101,7 +102,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
       </View>
       {de && <Menu onClose={() => setDe(null)} items={[
         ...(con.version >= 2 ? [{ label: 'Cambiar nombre', onPress: () => setNombrar(de) }] : []),
-        { label: 'Cerrar pestaña', peligro: true, onPress: () => confirmarCierre(() => { con.enviar({ t: 'cerrar', id: de.id }); }) },
+        cerrarPestana(de.id),
       ]} />}
       {nombrar && <Pedir titulo="Nombre de la pestaña" valor={nombrar.titulo} onClose={() => setNombrar(null)} onOk={(s) => { con.enviar({ t: 'nombre', id: nombrar.id, s }); }} />}
       {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, ...(listo && con.version >= 5 ? [{ label: con.ajustes.sinPermisos ? 'Administrador · sin pedir permisos' : 'Administrador', onPress: abrirAdmin }] : []), ...menuSonido(), { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
