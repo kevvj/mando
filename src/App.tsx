@@ -11,7 +11,7 @@ import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
 import Explorador from './Explorador';
 import { Btn, C, Linea, Logo } from './ui';
 import BarraFondo from './BarraFondo';
-import { apkLista, interfazLista, prepararEnFondo, recargarYa, tomarRecarga } from './update';
+import { apkLista, avanceFondo, interfazLista, prepararEnFondo, recargarYa, tomarRecarga } from './update';
 import Vincular from './Vincular';
 
 const BLOQUEO_MS = 2 * 60_000;
@@ -71,6 +71,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   const [chat, setChat] = useState(guardado.chat);
   const [abriendo, setAbriendo] = useState(false);
   const [carga, setCarga] = useState(false);
+  const [halando, setHalando] = useState(false);
+  const bajando = useSyncExternalStore(avanceFondo.oir, avanceFondo.valor) !== null;
   const [tarda, setTarda] = useState(false);
   const estado = useSyncExternalStore(con.alCambiar, () => con.estado);
   const sesiones = useSyncExternalStore(con.alCambiar, () => con.sesiones);
@@ -156,7 +158,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   if (!v) return <Vincular onListo={async (x) => { await guardarVinculo(x); setV(x); con.iniciar(x); }} />;
   return (
     <View style={{ flex: 1 }}>
-      <Linea activa={estado === 'conectando' || abriendo || carga} />
+      {/* Una sola barrita a la vez: manda la de actualizar, luego la de halar y luego esta. */}
+      <Linea activa={!bajando && !halando && (estado === 'conectando' || abriendo || carga)} />
       {!listo && (estado !== 'conectando' || tarda) && (
         <View style={{ backgroundColor: C.panel2, paddingVertical: 9, paddingHorizontal: 16, gap: 8 }}>
           <Text style={{ color: estado === 'conectando' ? C.dim : C.aviso, textAlign: 'center' }}>
@@ -167,7 +170,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
       )}
       {chat
         ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} carga={setCarga} />
-        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} carga={setCarga} />}
+        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} carga={setCarga} halando={setHalando} />}
       <Admin listo={listo} />
     </View>
   );

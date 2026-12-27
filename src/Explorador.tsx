@@ -4,7 +4,7 @@ import { abrirAdmin } from './Admin';
 import { con, type Carpeta, type Limite, type Sesion } from './conexion';
 import Muneco from './Muneco';
 import { Barra, Btn, C, confirmarCierre, Icono, Menu, Pedir } from './ui';
-import { appVersion } from './update';
+import { appVersion, avanceFondo } from './update';
 
 export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok], shell: ['En segundo plano', C.dim] };
 const cache = new Map<string, Carpeta>();
@@ -12,11 +12,11 @@ const cache = new Map<string, Carpeta>();
 type Props = {
   ruta: string; sesiones: Sesion[]; listo: boolean; abriendo: boolean;
   ir: (r: string) => void; atras: () => void; verChat: (id: string, titulo: string) => void;
-  abrir: (ruta: string) => void; olvidar: () => void; carga: (si: boolean) => void;
+  abrir: (ruta: string) => void; olvidar: () => void; carga: (si: boolean) => void; halando: (si: boolean) => void;
 };
 /** Un renglón de la lista. Solo se dibujan los que están cerca de la pantalla. */
 type Renglon = { k: string } & ({ t: 'uso' } | { t: 'hueco' } | { t: 'sec'; s: string } | { t: 'ver'; s: string } | { t: 'sesion'; s: Sesion } | { t: 'carpeta'; s: string } | { t: 'archivo'; s: string });
-export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, olvidar, carga }: Props) {
+export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, olvidar, carga, halando }: Props) {
   const [d, setD] = useState<Carpeta | undefined>(cache.get(ruta));
   const [cargando, setCargando] = useState(false);
   const [archivos, setArchivos] = useState(false);
@@ -26,18 +26,20 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
   const [nombrar, setNombrar] = useState<Sesion | null>(null);
 
   useEffect(() => con.oir((m) => {
-    if (m.t === 'dir') { cache.set(m.ruta, m); if (m.ruta === ruta) { setD(m); setCargando(false); } }
-    if (m.t === 'error') setCargando(false);
+    if (m.t === 'dir') { cache.set(m.ruta, m); if (m.ruta === ruta) { setD(m); setCargando(false); contestar(true); } }
+    if (m.t === 'error') { setCargando(false); contestar(false); }
   }), [ruta]);
   useEffect(() => { if (listo) pedir(); else setCargando(false); }, [listo, pedir]);
 
   useEffect(() => { carga(cargando); return () => carga(false); }, [cargando]);
   // Recargar al halar: pide la carpeta otra vez y espera la respuesta (máx. 8 s).
-  const listoR = useRef<(() => void) | null>(null);
-  useEffect(() => { if (!cargando) { listoR.current?.(); listoR.current = null; } }, [cargando]);
-  const recargar = () => new Promise<void>((r) => {
-    if (!con.enviar({ t: 'dir', ruta })) return r();
-    setCargando(true); listoR.current = r; setTimeout(r, 8000);
+  // Dice false si no llegó (sin conexión): la barrita no llega al final.
+  const listoR = useRef<((bien: boolean) => void) | null>(null);
+  const contestar = (bien: boolean) => { listoR.current?.(bien); listoR.current = null; };
+  useEffect(() => () => contestar(false), [ruta]);
+  const recargar = () => new Promise<boolean>((r) => {
+    if (!con.enviar({ t: 'dir', ruta })) return r(false);
+    setCargando(true); listoR.current = r; setTimeout(() => r(false), 8000);
   });
 
   const renglones = useMemo(() => {
@@ -75,7 +77,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         {!ruta && <Muneco alto={36} estado={listo ? ['waiting', 'busy', 'shell'].find((x) => sesiones.some((s) => s.estado === x)) ?? 'idle' : ''} />}
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
       </View>
-      <Halar recargar={recargar}>
+      <Halar recargar={recargar} halando={halando}>
         {(p) => (
           <FlatList
             {...p} data={renglones} renderItem={pinta} keyExtractor={(x) => x.k} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: 24 }}
@@ -102,8 +104,11 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
 // hacia abajo recarga y hacia arriba mueve la lista a mano (con impulso); ya abajo, la lista vuelve a desplazarse sola.
 const UMBRAL = 64; // cuánto hay que bajar la página para que recargue
 type Lista = { scrollEnabled: boolean; onScroll: (ev: { nativeEvent: { contentOffset: { y: number } } }) => void; ref: (l: { scrollToOffset: (o: { offset: number; animated?: boolean }) => void } | null) => void };
-function Halar({ recargar, children }: { recargar: () => Promise<unknown>; children: (p: Lista) => ReactNode }) {
+function Halar({ recargar, halando, children }: { recargar: () => Promise<boolean>; halando: (si: boolean) => void; children: (p: Lista) => ReactNode }) {
   const [enCima, setEnCima] = useState(true);
+  const [ocupado, setOcupado] = useState(false); // mientras recarga la lista se desplaza normal, si no quedaría trabada
+  const bajando = useSyncExternalStore(avanceFondo.oir, avanceFondo.valor) !== null; // la de actualizar tapa esta
+  useEffect(() => { halando(ocupado); return () => halando(false); }, [ocupado]);
   const arriba = useRef(true);
   const lista = useRef<{ scrollToOffset: (o: { offset: number; animated?: boolean }) => void } | null>(null);
   const cargando = useRef(false);
@@ -113,18 +118,21 @@ function Halar({ recargar, children }: { recargar: () => Promise<unknown>; child
   const [texto, setTexto] = useState('Hala para recargar');
   const volverArriba = () => Animated.spring(baja, { toValue: 0, useNativeDriver: false, bounciness: 4 }).start();
   const hacer = async () => {
-    cargando.current = true; setTexto('Recargando…');
+    cargando.current = true; setOcupado(true); setTexto('Recargando…');
     Animated.spring(baja, { toValue: 44, useNativeDriver: false, bounciness: 0 }).start();
     verBarra.setValue(1);
     Animated.timing(avance, { toValue: 0.85, duration: 2500, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     const t0 = Date.now();
-    try { await recargar(); } catch {}
+    let bien = false;
+    try { bien = await recargar(); } catch {}
     await new Promise((r) => setTimeout(r, Math.max(0, 500 - (Date.now() - t0))));
     avance.stopAnimation();
-    Animated.timing(avance, { toValue: 1, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(() => {
-      Animated.timing(verBarra, { toValue: 0, duration: 250, useNativeDriver: false }).start(() => { avance.setValue(0); cargando.current = false; setTexto('Hala para recargar'); });
+    const terminar = () => {
+      Animated.timing(verBarra, { toValue: 0, duration: 250, useNativeDriver: false }).start(() => { avance.setValue(0); cargando.current = false; setOcupado(false); setTexto('Hala para recargar'); });
       volverArriba();
-    });
+    };
+    if (!bien) { setTexto('No se pudo recargar'); setTimeout(terminar, 1200); return; }
+    Animated.timing(avance, { toValue: 1, duration: 250, easing: Easing.out(Easing.quad), useNativeDriver: false }).start(terminar);
   };
   const hacerR = useRef(hacer); hacerR.current = hacer;
   const ponerArriba = (si: boolean) => { if (arriba.current !== si) { arriba.current = si; setEnCima(si); } };
@@ -152,9 +160,9 @@ function Halar({ recargar, children }: { recargar: () => Promise<unknown>; child
         <Text style={{ color: C.dim, fontSize: 13 }}>{texto}</Text>
       </Animated.View>
       <Animated.View style={{ flex: 1, transform: [{ translateY: baja }] }}>
-        {children({ scrollEnabled: !enCima, ref: (l) => { lista.current = l; }, onScroll: (ev) => ponerArriba(ev.nativeEvent.contentOffset.y <= 1) })}
+        {children({ scrollEnabled: !enCima || ocupado, ref: (l) => { lista.current = l; }, onScroll: (ev) => ponerArriba(ev.nativeEvent.contentOffset.y <= 1) })}
       </Animated.View>
-      <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, opacity: verBarra }}>
+      <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: 3, opacity: bajando ? 0 : verBarra }}>
         <Animated.View style={{ height: 3, borderTopRightRadius: 2, borderBottomRightRadius: 2, backgroundColor: C.claude, width: avance.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }} />
       </Animated.View>
     </View>
