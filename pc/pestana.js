@@ -9,6 +9,7 @@
 //   mando admin instalar|quitar  aprobar cosas de administrador desde el celular
 //   mando enviar RUTA...         manda archivos al celular, al chat donde se corre (lo usa Claude)
 //   mando admin                  pide permiso para lo que llegue por la entrada (lo usa Claude)
+//   mando credenciales           el usuario pone correo y contraseña en el celular y se escriben en el campo (lo usa Claude)
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -141,6 +142,16 @@ function admin() {
   });
 }
 
+function credenciales() {
+  const i = resto.indexOf('--ventana'), ventana = i < 0 ? undefined : resto.splice(i, 2)[1], [que, a, b = 'correo,clave'] = resto;
+  if (!['pedir', 'escribir'].includes(que) || !a) salir("Uso: mando credenciales pedir 'SITIO' correo,clave | escribir correo|clave|codigo  [--ventana 'TÍTULO']", 1);
+  const ws = conectar();
+  ws.on('error', () => salir('Mando no está corriendo.', 1));
+  ws.on('close', () => salir('Mando se cerró.', 1));
+  ws.on('open', () => ws.send(JSON.stringify({ t: 'cred', que, id: process.env.MANDO_ID, ventana, ...(que === 'pedir' ? { sitio: a, campos: b.split(',') } : { campo: a }) })));
+  ws.on('message', (d) => { const m = JSON.parse(d); salir(m.ok || m.error || m.msg, m.ok ? 0 : 1); });
+}
+
 function ver(primero) {
   let ws, id = primero.id, espera = 0, hasta = 0; // espera: Mando se está reiniciando y esta pestaña vuelve sola a su chat
   const tam = () => ({ cols: out.columns || 110, rows: out.rows || 32 });
@@ -180,5 +191,6 @@ else if (orden === 'unirse') unirse();
 else if (orden === 'invitar') invitar();
 else if (orden === 'admin') admin();
 else if (orden === 'enviar') enviar();
+else if (orden === 'credenciales') credenciales();
 else if (orden === 'ver') ver({ t: 'ver', id: resto[0] });
 else ver({ t: 'nueva', cwd: process.cwd(), args: process.argv.slice(2) });

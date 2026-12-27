@@ -16,6 +16,7 @@ const uso = require('./uso');
 const version = require('./version');
 const actualizar = require('./actualizar');
 const admin = require('./admin');
+const cred = require('./credenciales');
 const enviados = require('./enviar');
 const ajustes = require('./ajustes');
 const inicio = require('./inicio');
@@ -69,7 +70,7 @@ fs.mkdirSync(ARCHIVOS, { recursive: true });
 // Ajustes de los chats de Mando: leer esos archivos sin pedir permiso (--add-dir pregunta si se confía en la carpeta) y anotar el uso.
 const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
-  permissions: { allow: [...[ARCHIVOS, enviados.CARPETA].map((d) => `Read(//${d.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`), `Bash(${enviados.ORDEN}:*)`] },
+  permissions: { allow: [...[ARCHIVOS, enviados.CARPETA].map((d) => `Read(//${d.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`), `Bash(${enviados.ORDEN}:*)`, `Bash(${cred.ORDEN}:*)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
   hooks: Object.fromEntries([['PermissionRequest', 'permiso.js'], ['SessionStart', 'instrucciones.js']].map(([cuando, f]) =>
     [cuando, [{ hooks: [{ type: 'command', command: `node "${path.join(__dirname, f).replace(/\\/g, '/')}"`, timeout: 15 }] }]])),
@@ -110,11 +111,13 @@ function tirar(cel, n) {
 }
 
 // ---------- Sesiones ----------
+/** Espera algo del usuario que no está en su consola: aprobar algo de administrador o poner credenciales. */
+const esperaAlgo = (id) => admin.espera(id) || !!cred.pendiente(id);
 function resumenSesiones(act) {
   return [...sesiones.values()].map((s) => {
     const a = act.get(s.p.pid);
     return {
-      id: s.id, sid: a?.sid || s.sid, ruta: relativa(s.cwd), estado: admin.espera(s.id) ? 'waiting' : a?.estado || 'idle',
+      id: s.id, sid: a?.sid || s.sid, ruta: relativa(s.cwd), estado: esperaAlgo(s.id) ? 'waiting' : a?.estado || 'idle',
       titulo: s.nombre || a?.nombre || s.titulo || 'Conversación nueva', enPc: [...s.vistas].some((v) => v.pc), creada: s.creada,
     };
   });
@@ -136,7 +139,7 @@ function crear({ cwd, args, titulo, sid, cols = 110, rows = 32, id = crypto.rand
   });
   p.onExit(() => {
     volcar(s);
-    sesiones.delete(id);
+    sesiones.delete(id); cred.olvidar(id); cred.pendiente(id)?.fin({ error: 'El chat se cerró.' });
     for (const v of s.vistas) v.enviar({ t: 'fin', id });
     term.dispose();
     avisarCambio();
@@ -379,11 +382,12 @@ async function atender(cel, m) {
       // Sin «ya» es respuesta a un cuadro: va enseguida.
       return m.ya ? encolar(s, m.s) : void mandarTexto(s, m.s, false);
     }
-    case 'puedo': admin.delCelular(cel, m); return cel.enviar(ajustes.estado());
+    case 'puedo': admin.delCelular(cel, m); if (m.cred) cred.delCelular(cel, m); return cel.enviar(ajustes.estado());
     case 'sin-permisos': ajustes.ponerSinPermisos(m.horas); log('no pedir permisos:', m.horas); return contarAjustes();
     case 'aprobado': return cel.enviar({ t: 'aprobado', lista: ajustes.aprobado() });
     case 'orden': log('orden:', m.que); await ajustes.orden(m.que, { detener, reiniciar }); return contarAjustes();
     case 'admin-si': case 'admin-no': case 'admin-alta-si': case 'admin-alta-no': return admin.delCelular(cel, m);
+    case 'cred-si': case 'cred-no': return cred.delCelular(cel, m);
     case 'admin-instalar': return admin.ventana();
     case 'pc': return [...s.vistas].some((v) => v.pc) ? undefined : pestana(s);
     case 'nombre': return nombrar(s, m.s);
@@ -402,6 +406,7 @@ setInterval(() => { if (JSON.stringify(ajustes.estado()) !== ultimosAjustes) con
 
 /** Solo a los celulares con una app que sabe de permisos de administrador. */
 const difundir = (o) => { for (const c of celulares) if (c.admin) c.enviar(o); };
+const difundirCred = (o) => { for (const c of celulares) if (c.cred) c.enviar(o); };
 
 const respondidas = new Set(); // respuestas ya recibidas: si se corta la conexión, el celular las repite
 /** Respuesta desde una notificación: un mensaje para el chat (s), o sí/no (v) a la pregunta p. */
@@ -417,7 +422,7 @@ async function responder(c, m) {
   if (txt && !m.p) encolar(s, txt, !txt.startsWith('/'));
   else {
     // Solo si en la pantalla sigue esa misma pregunta: nunca se contesta otra.
-    const q = admin.espera(s.id) ? null : pregunta.leer(await renglones(s));
+    const q = esperaAlgo(s.id) ? null : pregunta.leer(await renglones(s));
     // Lo escrito puede ser el número o el nombre de una opción; si no, va como respuesta propia.
     const op = q && (txt ? q.opciones.find((o) => o.n === txt || o.s.toLowerCase() === txt.toLowerCase())?.n : { si: q.si, no: q.no }[m.v]);
     if (!q || q.id !== m.p || !(op || (txt && q.otra))) { respondidas.delete(m.n); return listo('esa pregunta ya no está abierta'); }
@@ -441,6 +446,8 @@ async function paraAviso({ id, sid, titulo, ruta, estado }) {
   if (estado === 'busy') s.trabajo = ya;
   if (estado === 'waiting') {
     s.quieto = 0;
+    const pone = cred.pregunta(id);
+    if (pone) return { ...base, estado, pregunta: { id: '', texto: pone } }; // sin botones: al tocarla abre el diálogo
     const q = admin.espera(id) ? null : pregunta.leer(await renglones(s));
     return { ...base, estado, pregunta: q ? { id: q.id, texto: q.texto, sino: !!q.si, otra: !!q.otra, opciones: q.opciones.map((o) => o.s) } : undefined };
   }
@@ -566,7 +573,13 @@ local.on('connection', (ws) => {
         const ses = sesiones.get(m.id);
         cancelar = admin.pedir({ cmd: m.cmd, cwd: String(m.cwd), id: ses?.id, titulo: ses?.nombre || ses?.titulo || path.basename(String(m.cwd)) }, (r) => v.enviar({ t: 'admin', ...r }), difundir, avisarCambio);
       } else if (m.t === 'admin-alta') cancelar = admin.pedirAlta((pub) => v.enviar({ t: 'admin-alta', pub }), difundir);
-      else if (m.t === 'recargar') {
+      else if (m.t === 'cred') {
+        const ses = sesiones.get(m.id);
+        if (!ses) return v.enviar({ t: 'cred', error: 'Solo sirve dentro de un chat de Mando.' });
+        const listo = (r) => v.enviar({ t: 'cred', ...r });
+        if (m.que === 'pedir') cancelar = cred.pedir({ id: ses.id, sitio: m.sitio, campos: m.campos, ventana: m.ventana, titulo: ses.nombre || ses.titulo || path.basename(ses.cwd) }, listo, difundirCred, avisarCambio);
+        else cred.escribir({ id: ses.id, campo: m.campo, ventana: m.ventana }).then(listo);
+      } else if (m.t === 'recargar') {
         conf = cfg.leer();
         relé?.terminate();
         v.enviar({ t: 'ok' });

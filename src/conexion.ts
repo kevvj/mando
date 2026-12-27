@@ -17,6 +17,8 @@ export type Limite = { used_percentage: number; resets_at?: number };
 export type Uso = { cinco?: Limite; semana?: Limite };
 /** Un comando de administrador que espera aprobación. */
 export type PedidoAdmin = { n: number; cmd: string; cwd: string; titulo: string; nonce: string; vence: number };
+/** Claude necesita entrar a una cuenta. programa y destino (dirección) los lee el PC de la ventana, no los dice Claude. */
+export type PedidoCred = { n: number; sitio: string; programa: string; destino: string; titulo: string; campos: ('correo' | 'clave' | 'codigo')[] };
 /** sinPermisos: 0 apagado, -1 sin límite, o hasta qué hora (ms). apaga: hora en que se apaga el PC, o 0. */
 export type Ajustes = { sinPermisos: number; apaga: number };
 /** Algo que se aprobó solo: cuándo, carpeta, herramienta y qué. */
@@ -38,6 +40,7 @@ export type Mensaje =
   | { t: 'fin'; id: string }
   | ({ t: 'admin' } & PedidoAdmin)
   | { t: 'admin-fin'; n: number }
+  | ({ t: 'cred' } & PedidoCred) | { t: 'cred-fin'; n: number }
   | { t: 'admin-alta' } | { t: 'admin-alta-fin' }
   | ({ t: 'ajustes' } & Ajustes)
   | { t: 'aprobado'; lista: Aprobado[] }

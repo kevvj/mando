@@ -99,14 +99,14 @@ export default function Admin({ listo }: { listo: boolean }) {
 
   useEffect(() => {
     const quita = con.oir((m) => {
-      if (m.t === 'hola') { if ((m.version ?? 1) >= 4) con.enviar({ t: 'puedo' }); }
+      if (m.t === 'hola') { if ((m.version ?? 1) >= 4) con.enviar({ t: 'puedo', cred: 1 }); }
       else if (m.t === 'admin') setCola((l) => [...l.filter((x) => x.n !== m.n), m]);
       else if (m.t === 'admin-fin') setCola((l) => l.filter((x) => x.n !== m.n));
       else if (m.t === 'admin-alta') { setError(''); setAlta('pregunta'); }
       else if (m.t === 'aprobado') setAprobado(m.lista);
       else if (m.t === 'admin-alta-fin') setAlta((a) => (a === 'codigo' ? a : ''));
     });
-    if (con.estado === 'listo' && con.version >= 4) con.enviar({ t: 'puedo' });
+    if (con.estado === 'listo' && con.version >= 4) con.enviar({ t: 'puedo', cred: 1 });
     return quita;
   }, []);
   useEffect(() => {
