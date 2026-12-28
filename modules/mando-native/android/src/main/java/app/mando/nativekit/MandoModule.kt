@@ -106,6 +106,13 @@ class MandoModule : Module() {
       try { ctx.startActivity(i); true } catch (_: ActivityNotFoundException) { false }
     }
     AsyncFunction("guardarArchivo") { uri: String, nombre: String, tipo: String -> guardar(File(Uri.parse(uri).path!!), nombre, tipo) }
+    AsyncFunction("copiarArchivo") { origen: String, destino: String ->
+      val f = File(Uri.parse(destino).path!!)
+      (ctx.contentResolver.openInputStream(Uri.parse(origen)) ?: throw IllegalStateException("No se pudo leer")).use { i -> f.outputStream().use { i.copyTo(it, 256 * 1024) } }
+    }
+    AsyncFunction("recortarVideo") { origen: String, destino: String, de: Double, a: Double, callado: Boolean ->
+      Video.recortar(Uri.parse(origen).path!!, Uri.parse(destino).path!!, (de * 1000).toLong(), (a * 1000).toLong(), callado)
+    }
     Function("vigilar") { url: String, clave: String, lista: String -> Avisos.empezar(ctx, url, clave, lista) }
     Function("viendo") { id: String ->
       Avisos.viendo = id

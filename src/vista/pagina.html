@@ -1,0 +1,470 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column}
+button{all:unset;box-sizing:border-box;text-align:center}
+button:active{opacity:.5}
+[hidden]{display:none!important}
+svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;display:block}
+#arriba{height:58px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px}
+#arriba .r{width:44px;height:44px;border-radius:22px;background:#1e1e1e;display:flex;align-items:center;justify-content:center;flex:none}
+#arriba .r.si{background:#fff}#arriba .r.si svg{stroke:#000}
+#arriba .h{flex:1}
+.t{padding:11px 18px;border-radius:22px;background:#1e1e1e;font-weight:600}
+.t.p{background:#fff;color:#000}
+#e{flex:1;min-height:0;position:relative;overflow:hidden}
+#c,#v,#g{position:absolute;left:0;top:0;width:100%;height:100%}
+#v,#g{object-fit:contain}
+#play{position:absolute;left:50%;top:50%;width:68px;height:68px;margin:-34px;border-radius:34px;background:#000a;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#play svg{width:30px;height:30px;fill:#fff}
+#ficha{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:30px;text-align:center}
+#ficha svg{width:92px;height:92px;stroke-width:1.1;stroke:#d4d4d4}
+#ficha b{overflow-wrap:anywhere;font-size:17px}
+.dim{color:#8c8c8c}.mal{color:#f87171}
+#bote{position:absolute;left:50%;bottom:16px;width:56px;height:56px;margin-left:-28px;border-radius:28px;background:#000b;border:1.5px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#bote.si{background:#c62828;transform:scale(1.25)}
+#escribe{position:absolute;inset:0;background:#000a;display:flex;align-items:center;justify-content:center}
+#escribe textarea{width:90%;max-height:80%;background:none;border:0;outline:0;resize:none;text-align:center;font:bold 30px/1.25 sans-serif;text-shadow:0 0 4px #000;-webkit-user-select:text;user-select:text}
+#tira{flex:none;padding:8px 22px 4px}
+#dura{text-align:center;font-size:13px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+#cuadros{position:relative;height:46px;display:flex;border-radius:6px;background:#1e1e1e}
+#cuadros canvas{flex:1;min-width:0;height:46px;object-fit:cover}
+.tapa{position:absolute;top:0;bottom:0;background:#000b}
+#marco{position:absolute;top:0;bottom:0;border:solid #fff;border-width:3px 0;box-sizing:border-box;pointer-events:none}
+#marco::before,#marco::after{content:'';position:absolute;top:-3px;bottom:-3px;width:14px;background:#fff linear-gradient(#000,#000) no-repeat center/2px 16px}
+#marco::before{left:-14px;border-radius:6px 0 0 6px}#marco::after{right:-14px;border-radius:0 6px 6px 0}
+#aguja{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#d97757;pointer-events:none}
+#mini{flex:none;display:flex;gap:8px;padding:10px 12px;overflow-x:auto;touch-action:pan-x}
+#mini::-webkit-scrollbar{display:none}
+#mini>*{flex:none;width:52px;height:52px;border-radius:8px;overflow:hidden;position:relative;background:#1e1e1e;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#d4d4d4}
+#mini canvas{position:absolute;inset:0;width:100%;height:100%}
+#mini .si{outline:2.5px solid #d97757}
+#mini i{position:absolute;inset:0;background:#0008;display:flex;align-items:center;justify-content:center}
+#abajo{flex:none;display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;min-height:52px}
+#abajo .c{width:30px;height:30px;border-radius:15px;border:2px solid #555;flex:none}
+#abajo .c.si{border-color:#fff;transform:scale(1.2)}
+#abajo .g{width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+#abajo .g i{border-radius:20px;background:#fff}
+</style></head><body>
+<div id="arriba"></div>
+<div id="e"><canvas id="c"></canvas><video id="v" poster="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" playsinline preload="auto" hidden></video><img id="g" hidden><div id="play" hidden></div><div id="ficha" hidden></div><div id="bote" hidden></div><div id="escribe" hidden><textarea rows="1" maxlength="300"></textarea></div></div>
+<div id="tira" hidden><div id="dura"></div><div id="cuadros"></div></div>
+<div id="abajo" hidden></div>
+<div id="mini"></div>
+<script>
+const $ = (i) => document.getElementById(i), manda = (o) => window.ReactNativeWebView.postMessage(JSON.stringify(o));
+// Íconos de Fontfine (línea).
+const I = {
+  x: 'M6 6l12 12M18 6L6 18', recorta: 'M6 2.5V18h15.5M2.5 6H18v15.5', gira: 'M20.5 4v5h-5M20 9a8.5 8.5 0 1 0 .5 6', deshacer: 'M4 4v5h5M4.5 9A8 8 0 1 1 4 14',
+  texto: 'M5 6V4h14v2M12 4v16M9.5 20h5', lapiz: 'M4 20l1-4L16 5a2.1 2.1 0 0 1 3 3L8 19zM14 7l3 3', mas: 'M12 5v14M5 12h14', basura: 'M4 7h16M10 3.5h4M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7M10 11v6M14 11v6',
+  play: 'M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z', archivo: 'M6 2.5h8l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5zM14 2.5v5h5',
+  suena: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11', callado: 'M4 9.5h3.5L12 5.5v13l-4.5-4H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1zM16 9.5l5 5M21 9.5l-5 5',
+};
+const ico = (n) => `<svg viewBox="0 0 24 24"><path d="${I[n]}"/></svg>`;
+$('play').innerHTML = ico('play'); $('bote').innerHTML = ico('basura');
+const LADO = 4096, MAXIMO = 50 * 1024 * 1024;
+const COLORES = ['#ffffff', '#000000', '#f44336', '#ff9800', '#ffeb3b', '#4caf50', '#2196f3', '#e040fb'], GROSOR = [4, 8, 16];
+const lienzo = $('c'), ctx = lienzo.getContext('2d'), video = $('v'), campo = $('escribe').firstChild;
+let items = [], cual = null, modo = '', color = COLORES[2], grosor = 1, puedeVideo = false;
+
+// ---------- Geometría: todo se guarda en puntos de la imagen original; girar y recortar solo cambian cómo se mira ----------
+const girada = (it, rot) => (rot % 2 ? [it.H, it.W] : [it.W, it.H]);
+const zona = (it, ed) => { const [w, h] = girada(it, ed.rot); return ed.c || { x: 0, y: 0, w, h }; };
+function matriz(it, ed, z, s, ox, oy) {
+  const R = [[1, 0, 0, 1, 0, 0], [0, 1, -1, 0, it.H, 0], [-1, 0, 0, -1, it.W, it.H], [0, -1, 1, 0, 0, it.W]][ed.rot];
+  return new DOMMatrix([s, 0, 0, s, ox - z.x * s, oy - z.y * s]).multiply(new DOMMatrix(R));
+}
+const FUENTE = (z) => `bold ${z}px sans-serif`;
+function pintarMarcas(k, marcas) {
+  for (const m of marcas) {
+    if (m.t === 'l') {
+      const p = m.p;
+      k.strokeStyle = k.fillStyle = m.c; k.lineWidth = m.w; k.lineCap = k.lineJoin = 'round';
+      k.beginPath();
+      if (p.length < 4) { k.arc(p[0], p[1], m.w / 2, 0, 7); k.fill(); continue; }
+      k.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length - 2; i += 2) k.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+      k.lineTo(p[p.length - 2], p[p.length - 1]); k.stroke();
+    } else if (!m.oculta) {
+      k.save(); k.translate(m.x, m.y); k.rotate(m.r);
+      k.font = FUENTE(m.z); k.textAlign = 'center'; k.textBaseline = 'middle'; k.lineJoin = 'round';
+      const l = m.s.split('\n');
+      l.forEach((s, i) => {
+        const y = (i - (l.length - 1) / 2) * m.z * 1.25;
+        k.lineWidth = m.z * 0.14; k.strokeStyle = m.c === '#000000' ? '#fffc' : '#0009'; k.strokeText(s, 0, y);
+        k.fillStyle = m.c; k.fillText(s, 0, y);
+      });
+      k.restore();
+    }
+  }
+}
+function caja(m) {
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = FUENTE(m.z);
+  const l = m.s.split('\n'), w = Math.max(...l.map((s) => ctx.measureText(s).width)); ctx.restore();
+  return [w / 2, (l.length * m.z * 1.25) / 2];
+}
+
+// ---------- Dibujar la pantalla ----------
+let vista = null; // { m, s, ox, oy, z }: cómo está puesta la imagen en la pantalla
+let corte = null; // { rot, c } mientras se recorta
+let pide;
+const pinta = () => { pide ??= requestAnimationFrame(() => { pide = undefined; dibuja(); }); };
+function dibuja() {
+  const w = $('e').clientWidth, h = $('e').clientHeight, d = devicePixelRatio || 1;
+  if (lienzo.width !== Math.round(w * d) || lienzo.height !== Math.round(h * d)) { lienzo.width = Math.round(w * d); lienzo.height = Math.round(h * d); }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+  const it = cual;
+  vista = null;
+  if (!it || it.clase !== 'imagen' || !it.bm || !w || !h) return;
+  const ed = corte ? { rot: corte.rot, c: null, marcas: it.ed.marcas } : it.ed, z = zona(it, ed), aire = corte ? 26 : 0;
+  const s = Math.min((w - aire * 2) / z.w, (h - aire * 2) / z.h), ox = (w - z.w * s) / 2, oy = (h - z.h * s) / 2;
+  const m = matriz(it, ed, z, s, ox, oy);
+  vista = { m, s, ox, oy, z };
+  ctx.save(); ctx.scale(d, d); ctx.beginPath(); ctx.rect(ox, oy, z.w * s, z.h * s); ctx.clip();
+  ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(it.bm, 0, 0, it.W, it.H); pintarMarcas(ctx, ed.marcas);
+  ctx.restore();
+  if (!corte) return;
+  const c = corte.c, x = ox + c.x * s, y = oy + c.y * s, cw = c.w * s, ch = c.h * s;
+  ctx.save(); ctx.scale(d, d);
+  ctx.fillStyle = '#000a'; ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.rect(x, y, cw, ch); ctx.fill('evenodd');
+  ctx.strokeStyle = '#fff8'; ctx.lineWidth = 1; ctx.beginPath();
+  for (const f of [1 / 3, 2 / 3]) { ctx.moveTo(x + cw * f, y); ctx.lineTo(x + cw * f, y + ch); ctx.moveTo(x, y + ch * f); ctx.lineTo(x + cw, y + ch * f); }
+  ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.strokeRect(x, y, cw, ch);
+  ctx.lineWidth = 4; ctx.beginPath();
+  for (const [a, b, i, j] of [[x, y, 1, 1], [x + cw, y, -1, 1], [x, y + ch, 1, -1], [x + cw, y + ch, -1, -1]]) { ctx.moveTo(a + 20 * i, b); ctx.lineTo(a, b); ctx.lineTo(a, b + 20 * j); }
+  ctx.stroke(); ctx.restore();
+}
+new ResizeObserver(pinta).observe($('e'));
+
+// ---------- Cargar ----------
+const traer = (uri) => new Promise((ok, mal) => {
+  const x = new XMLHttpRequest(); x.open('GET', uri); x.responseType = 'blob';
+  x.onload = () => (x.response?.size ? ok(x.response) : mal(new Error('vacío'))); x.onerror = () => mal(new Error('no se pudo leer')); x.send();
+});
+const comoImg = (src) => new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error('no se ve')); i.src = src; });
+async function abrir(it) {
+  if (it.bm) return;
+  let b;
+  try { b = await createImageBitmap(await traer(it.uri)); } catch {
+    // Se puede ver, pero Android no deja leerla para editarla.
+    b = await comoImg(it.uri); it.fijo = true;
+    it.W = b.naturalWidth || 300; it.H = b.naturalHeight || 300; it.bm = b; return;
+  }
+  const f = Math.min(1, LADO / Math.max(b.width, b.height));
+  if (f < 1) {
+    const k = document.createElement('canvas'); k.width = Math.round(b.width * f); k.height = Math.round(b.height * f);
+    const q = k.getContext('2d'); q.imageSmoothingQuality = 'high'; q.drawImage(b, 0, 0, k.width, k.height); b.close(); b = k;
+  }
+  it.W = b.width; it.H = b.height; it.bm = b;
+}
+const cerrar = (it) => { const b = it.bm; it.bm = null; if (!b) return; b.close?.(); if (b.getContext) b.width = b.height = 0; };
+function miniatura(it) {
+  const k = it.mini.getContext('2d'); it.mini.width = it.mini.height = 156;
+  if (it.clase === 'imagen' && it.bm) {
+    const z = zona(it, it.ed), s = Math.max(156 / z.w, 156 / z.h), m = matriz(it, it.ed, z, s, (156 - z.w * s) / 2, (156 - z.h * s) / 2);
+    k.setTransform(m); k.drawImage(it.bm, 0, 0, it.W, it.H); pintarMarcas(k, it.ed.marcas);
+  }
+}
+// De a una: varias fotos grandes abiertas a la vez no caben en la memoria del celular.
+let turno = Promise.resolve();
+const enTurno = (f) => { const p = turno.then(f); turno = p.catch(() => {}); return p; };
+const cargar = (it) => enTurno(async () => {
+  if (!it.uri || !items.includes(it)) return;
+  if (it.clase === 'imagen') {
+    if (it.bm) return;
+    try { await abrir(it); miniatura(it); it.vista = true; } catch { it.clase = 'archivo'; }
+    if (it !== cual) cerrar(it);
+  } else if (it.clase === 'video' && !it.cuadros) await cuadros(it);
+  if (it === cual) mostrar(); else minis();
+});
+/** Los cuadros de la tira de un video. */
+async function cuadros(it) {
+  const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true;
+  const esp = (ev, ms) => new Promise((ok, mal) => { const r = setTimeout(() => mal(new Error('tarda')), ms); v.addEventListener(ev, () => { clearTimeout(r); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(r); mal(new Error('no se ve')); }, { once: true }); });
+  it.cuadros = [];
+  try {
+    const p = esp('loadeddata', 15000); v.src = it.uri; await p;
+    if (!v.videoWidth) throw new Error('sin imagen');
+    if (!isFinite(v.duration)) { const q = esp('seeked', 8000); v.currentTime = 1e7; await q; }
+    it.dur = isFinite(v.duration) ? v.duration : v.currentTime; it.de = 0; it.a = it.dur;
+    if (it === cual) mostrar();
+    for (let i = 0; i < 8 && items.includes(it); i++) {
+      const q = esp('seeked', 6000); v.currentTime = Math.max(0.05, (it.dur * i) / 8); await q;
+      const k = document.createElement('canvas'); k.width = 90; k.height = 92;
+      const s = Math.max(90 / v.videoWidth, 92 / v.videoHeight), w = v.videoWidth * s, h = v.videoHeight * s;
+      k.getContext('2d').drawImage(v, (90 - w) / 2, (92 - h) / 2, w, h); it.cuadros.push(k);
+      if (!i) { miniatura(it); it.mini.getContext('2d').drawImage(k, 0, 0, 156, 156); it.vista = true; minis(); }
+      if (it === cual) tira();
+    }
+  } catch { if (!it.dur) it.clase = 'archivo'; }
+  v.removeAttribute('src'); v.load();
+}
+
+// ---------- Botones ----------
+const peso = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const reloj = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const cortado = (it) => it.clase === 'video' && it.dur && (it.de > 0.05 || it.a < it.dur - 0.05);
+const pesa = (it) => (cortado(it) ? (it.tam * (it.a - it.de)) / it.dur : it.tam);
+const boton = (clase, dentro, nombre, f) => { const b = document.createElement('button'); b.className = clase; b.innerHTML = dentro; b.setAttribute('aria-label', nombre); b.onclick = f; return b; };
+const hueco = () => { const h = document.createElement('div'); h.className = 'h'; return h; };
+const editable = (it) => it?.clase === 'imagen' && it.bm && !it.fijo;
+const antes = (it) => { it.hist.push(JSON.stringify(it.ed)); if (it.hist.length > 60) it.hist.shift(); };
+const deshacer = () => { if (!cual?.hist.length) return; cual.ed = JSON.parse(cual.hist.pop()); barra(); pinta(); miniatura(cual); };
+function barra() {
+  const a = $('arriba'), it = cual; a.replaceChildren();
+  $('abajo').hidden = !modo; $('mini').hidden = !!modo; $('abajo').replaceChildren();
+  if (!modo) {
+    a.append(boton('r', ico('x'), 'Cerrar', () => manda({ t: 'cerrar' })), hueco());
+    if (editable(it)) {
+      if (it.hist.length) a.append(boton('r', ico('deshacer'), 'Deshacer', deshacer));
+      a.append(boton('r', ico('recorta'), 'Recortar o girar', recortar), boton('r', ico('texto'), 'Poner texto', () => escribir(null)), boton('r', ico('lapiz'), 'Dibujar', () => poner('dibujo')));
+    }
+    if (it?.clase === 'video' && it.dur && puedeVideo) a.append(boton('r' + (it.callado ? ' si' : ''), ico(it.callado ? 'callado' : 'suena'), it.callado ? 'Con sonido' : 'Quitar el sonido', () => { it.callado = !it.callado; video.muted = it.callado; barra(); }));
+    return;
+  }
+  if (modo === 'recorte') {
+    $('abajo').append(boton('t', 'Cancelar', 'Cancelar', () => poner('')), boton('g', ico('gira'), 'Girar', girar), boton('t p', 'Listo', 'Listo', finCorte));
+    a.append(hueco(), boton('t', 'Restablecer', 'Restablecer', () => { const [w, h] = girada(it, 0); corte = { rot: 0, c: { x: 0, y: 0, w, h } }; pinta(); }));
+    return;
+  }
+  a.append(boton('t p', 'Listo', 'Listo', () => (modo === 'texto' ? finTexto(true) : poner(''))), hueco());
+  if (modo === 'dibujo') {
+    if (it.hist.length) a.append(boton('r', ico('deshacer'), 'Deshacer', deshacer));
+    $('abajo').append(boton('g', `<i style="width:${GROSOR[grosor] + 4}px;height:${GROSOR[grosor] + 4}px"></i>`, 'Grosor', () => { grosor = (grosor + 1) % 3; barra(); }));
+  }
+  for (const c of COLORES) { const b = boton('c' + (c === color ? ' si' : ''), '', 'Color', () => { color = c; campo.style.color = c; barra(); }); b.style.background = c; b.onpointerdown = (e) => e.preventDefault(); $('abajo').append(b); }
+}
+function poner(m) {
+  modo = m; if (m !== 'recorte') corte = null;
+  $('escribe').hidden = m !== 'texto';
+  manda({ t: 'modo', m }); barra(); pinta();
+}
+function minis() {
+  const l = $('mini'); l.replaceChildren();
+  if (items.length > 1) for (const it of items) {
+    const b = boton(it === cual ? 'si' : '', '', it === cual ? `Quitar ${it.nombre}` : it.nombre, () => (it === cual ? quitar(it) : elegir(it)));
+    b.textContent = it.vista ? '' : (it.nombre.match(/\.([^.]{1,5})$/)?.[1] ?? '').toUpperCase();
+    if (it.vista) b.append(it.mini);
+    if (it === cual) b.insertAdjacentHTML('beforeend', `<i>${ico('basura')}</i>`);
+    l.append(b);
+    if (it === cual) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+  }
+  l.append(boton('', ico('mas'), 'Agregar más', () => manda({ t: 'mas' })));
+}
+function quitar(it) {
+  const i = items.indexOf(it); items.splice(i, 1); cerrar(it); manda({ t: 'quita', k: it.k });
+  if (items.length) elegir(items[Math.min(i, items.length - 1)]);
+}
+function elegir(it) {
+  if (it === cual) return;
+  if (cual?.clase === 'imagen') cerrar(cual);
+  video.pause(); cual = it; mostrar(); cargar(it);
+}
+/** Lo que se ve según el tipo. */
+function mostrar() {
+  const it = cual, v = it.clase === 'video' && !!it.dur, gif = it.clase === 'imagen' && it.gif && it.uri;
+  video.hidden = $('play').hidden = $('tira').hidden = !v; $('g').hidden = !gif; lienzo.style.visibility = v || gif ? 'hidden' : '';
+  if (gif && $('g').src !== it.uri) $('g').src = it.uri;
+  if (v) { if (video.dataset.k !== String(it.k)) { video.dataset.k = it.k; video.src = it.uri; video.currentTime = Math.max(it.de, 0.05); } video.muted = !!it.callado; tira(); }
+  const f = $('ficha'), carga = it.clase !== 'archivo' && !it.bm && !v && !gif; f.hidden = it.clase !== 'archivo' && !carga; f.replaceChildren();
+  if (carga) f.innerHTML = '<span class="dim">Cargando…</span>';
+  else if (!f.hidden) {
+    f.innerHTML = ico('archivo') + '<b></b><span></span>'; f.children[1].textContent = it.nombre;
+    f.children[2].textContent = [it.nombre.match(/\.([^.]{1,8})$/)?.[1].toUpperCase(), peso(it.tam)].filter(Boolean).join(' · ') + (it.tam > MAXIMO ? ' · Máximo 50 MB' : ''); f.children[2].className = it.tam > MAXIMO ? 'mal' : 'dim';
+  }
+  barra(); minis(); pinta();
+}
+
+// ---------- Video ----------
+function tira() {
+  const it = cual, c = $('cuadros'), p = (s) => (s / it.dur) * 100;
+  const d = $('dura'); d.textContent = `${reloj(it.a - it.de)} · ${peso(pesa(it))}${pesa(it) > MAXIMO ? ' · Máximo 50 MB, recórtalo' : ''}`; d.className = pesa(it) > MAXIMO ? 'mal' : 'dim';
+  c.replaceChildren(...it.cuadros); c.insertAdjacentHTML('beforeend', `<div class="tapa" style="left:0;width:${p(it.de)}%"></div><div class="tapa" style="right:0;width:${100 - p(it.a)}%"></div>${puedeVideo ? `<div id="marco" style="left:${p(it.de)}%;width:${p(it.a - it.de)}%"></div>` : ''}<div id="aguja" style="left:${p(video.currentTime)}%"></div>`);
+}
+let mango = '';
+$('tira').onpointerdown = (e) => {
+  const it = cual, r = $('cuadros').getBoundingClientRect(), x = e.clientX - r.left, a = (it.de / it.dur) * r.width, b = (it.a / it.dur) * r.width;
+  // Con los dos juntos manda el lado por el que se toca.
+  const da = Math.abs(x - (a - 7)), db = Math.abs(x - (b + 7));
+  mango = puedeVideo && Math.min(da, db) < 30 ? (da < db || (da === db && x < a) ? 'de' : 'a') : 'ir';
+  $('tira').setPointerCapture(e.pointerId); video.pause(); corre(e);
+};
+const corre = (e) => {
+  if (!mango) return;
+  const it = cual, r = $('cuadros').getBoundingClientRect(), t = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * it.dur, min = Math.min(1, it.dur);
+  if (mango === 'de') it.de = Math.min(t, it.a - min); else if (mango === 'a') it.a = Math.max(t, it.de + min);
+  it.de = Math.max(0, it.de); it.a = Math.min(it.dur, it.a);
+  video.currentTime = mango === 'ir' ? Math.max(it.de, Math.min(it.a, t)) : it[mango];
+  tira();
+};
+$('tira').onpointermove = corre;
+$('tira').onpointerup = $('tira').onpointercancel = () => { mango = ''; };
+video.onplay = video.onpause = () => { $('play').style.opacity = video.paused ? 1 : 0; if (!video.paused) sigue(); };
+function sigue() {
+  if (video.paused || cual?.clase !== 'video') return;
+  if (video.currentTime >= cual.a - 0.03) { video.pause(); video.currentTime = cual.de; }
+  const g = $('aguja'); if (g) g.style.left = `${(video.currentTime / cual.dur) * 100}%`;
+  requestAnimationFrame(sigue);
+}
+const tocarVideo = () => { if (!video.paused) return video.pause(); if (video.currentTime < cual.de || video.currentTime >= cual.a - 0.1) video.currentTime = cual.de; video.play().catch(() => {}); };
+
+// ---------- Recortar y girar ----------
+function recortar() { const z = zona(cual, cual.ed); corte = { rot: cual.ed.rot, c: { ...z } }; poner('recorte'); }
+function girar() {
+  const [, h] = girada(cual, corte.rot), c = corte.c;
+  corte = { rot: (corte.rot + 1) % 4, c: { x: h - (c.y + c.h), y: c.x, w: c.h, h: c.w } }; pinta();
+}
+function finCorte() {
+  const it = cual, [w, h] = girada(it, corte.rot), c = corte.c;
+  const x = Math.round(c.x), y = Math.round(c.y), n = { x, y, w: Math.max(1, Math.round(c.x + c.w) - x), h: Math.max(1, Math.round(c.y + c.h) - y) };
+  const todo = n.x <= 1 && n.y <= 1 && n.w >= w - 2 && n.h >= h - 2, nuevo = { ...it.ed, rot: corte.rot, c: todo ? null : n };
+  if (JSON.stringify(nuevo) !== JSON.stringify(it.ed)) { antes(it); it.ed = nuevo; miniatura(it); }
+  poner('');
+}
+
+// ---------- Texto ----------
+let editando = null;
+function escribir(m) {
+  editando = m; if (m) { m.oculta = true; color = m.c; }
+  campo.value = m?.s ?? ''; campo.style.color = color; poner('texto'); alto(); campo.focus();
+}
+const alto = () => { campo.style.height = 'auto'; campo.style.height = `${campo.scrollHeight}px`; };
+campo.oninput = alto;
+$('escribe').onclick = (e) => { if (e.target !== campo) finTexto(true); };
+function finTexto(guarda) {
+  const s = campo.value.replace(/\s+$/, ''), it = cual, m = editando; editando = null; campo.blur();
+  if (m) delete m.oculta;
+  if (guarda && (m ? s !== m.s || color !== m.c : s)) {
+    antes(it);
+    if (m) { if (s) Object.assign(m, { s, c: color }); else it.ed.marcas.splice(it.ed.marcas.indexOf(m), 1); } else {
+      const e = $('e'), p = vista.m.inverse().transformPoint(new DOMPoint(vista.ox + (vista.z.w * vista.s) / 2, vista.oy + (vista.z.h * vista.s) / 2));
+      const n = { t: 't', s, c: color, x: p.x, y: p.y, z: 30 / vista.s, r: (-it.ed.rot * Math.PI) / 2 };
+      const ancho = caja(n)[0] * 2 * vista.s, cabe = vista.z.w * vista.s * 0.92; if (ancho > cabe) n.z *= cabe / ancho;
+      it.ed.marcas.push(n);
+    }
+    miniatura(it);
+  }
+  poner('');
+}
+
+// ---------- Dedos ----------
+const dedos = new Map();
+let g = null; // el gesto en curso
+const punto = (x, y) => vista.m.inverse().transformPoint(new DOMPoint(x, y));
+function textoEn(x, y) {
+  if (!vista) return null;
+  const p = punto(x, y);
+  return [...cual.ed.marcas].reverse().find((m) => {
+    if (m.t !== 't') return false;
+    const [w, h] = caja(m), dx = p.x - m.x, dy = p.y - m.y, a = -m.r, q = 12 / vista.s;
+    return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) < w + q && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) < h + q;
+  });
+}
+const lugar = (e) => { const r = $('e').getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const pinza = () => { const [a, b] = [...dedos.values()]; return { d: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, a: Math.atan2(b[1] - a[1], b[0] - a[0]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+$('e').onpointerdown = (e) => {
+  if (!cual || modo === 'texto') return;
+  const [x, y] = lugar(e); dedos.set(e.pointerId, [x, y]);
+  try { $('e').setPointerCapture(e.pointerId); } catch {}
+  if (dedos.size === 2) {
+    if (g?.t === 'linea') { cual.ed = JSON.parse(cual.hist.pop()); g = null; barra(); pinta(); } // era un segundo dedo, no un trazo
+    if (modo || !editable(cual)) return;
+    const q = pinza(), m = g?.t === 'texto' ? g.m : textoEn(q.x, q.y) ?? textoEn(...[...dedos.values()][0]);
+    if (m) { if (!(g?.t === 'texto' && g.va)) antes(cual); g = { t: 'pinza', m, q, z: m.z, r: m.r, x: m.x, y: m.y }; } else g = null;
+    return;
+  }
+  if (dedos.size > 2) return;
+  if (modo === 'dibujo' && vista) {
+    antes(cual); const p = punto(x, y); g = { t: 'linea', m: { t: 'l', c: color, w: GROSOR[grosor] / vista.s, p: [p.x, p.y] } }; cual.ed.marcas.push(g.m); pinta();
+  } else if (modo === 'recorte' && vista) {
+    const c = corte.c, s = vista.s, x0 = vista.ox + c.x * s, y0 = vista.oy + c.y * s, x1 = x0 + c.w * s, y1 = y0 + c.h * s, q = 28;
+    if (x < x0 - q || x > x1 + q || y < y0 - q || y > y1 + q) return;
+    let l = Math.abs(x - x0) < q, r = Math.abs(x - x1) < q, t = Math.abs(y - y0) < q, b = Math.abs(y - y1) < q;
+    if (l && r) { l = Math.abs(x - x0) < Math.abs(x - x1); r = !l; }
+    if (t && b) { t = Math.abs(y - y0) < Math.abs(y - y1); b = !t; }
+    g = { t: 'corte', x, y, c: { ...c }, l, r, a: t, b, mueve: !(l || r || t || b) };
+  } else if (!modo) {
+    const m = editable(cual) && textoEn(x, y);
+    g = m ? { t: 'texto', m, x, y, mx: m.x, my: m.y, va: false } : { t: 'pasa', x, y };
+  }
+};
+$('e').onpointermove = (e) => {
+  if (!dedos.has(e.pointerId)) return;
+  const [x, y] = lugar(e); dedos.set(e.pointerId, [x, y]);
+  if (!g) return;
+  if (g.t === 'linea') { for (const q of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) { const p = punto(...lugar(q)); g.m.p.push(+p.x.toFixed(1), +p.y.toFixed(1)); } pinta(); }
+  else if (g.t === 'texto') {
+    if (!g.va) { if (Math.hypot(x - g.x, y - g.y) < 8) return; g.va = true; antes(cual); $('bote').hidden = false; }
+    const a = punto(g.x, g.y), b = punto(x, y); g.m.x = g.mx + b.x - a.x; g.m.y = g.my + b.y - a.y;
+    const h = $('e').clientHeight; g.bote = Math.hypot(x - $('e').clientWidth / 2, y - (h - 44)) < 46; $('bote').className = g.bote ? 'si' : ''; pinta();
+  } else if (g.t === 'pinza' && dedos.size > 1) {
+    const q = pinza(), a = punto(g.q.x, g.q.y), b = punto(q.x, q.y);
+    g.m.z = Math.max(8 / vista.s, Math.min(400 / vista.s, (g.z * q.d) / g.q.d)); g.m.r = g.r + q.a - g.q.a; g.m.x = g.x + b.x - a.x; g.m.y = g.y + b.y - a.y; pinta();
+  } else if (g.t === 'corte') {
+    const [W, H] = girada(cual, corte.rot), s = vista.s, dx = (x - g.x) / s, dy = (y - g.y) / s, c = g.c, min = Math.min(48 / s, W, H);
+    let x0 = c.x, y0 = c.y, x1 = c.x + c.w, y1 = c.y + c.h;
+    if (g.mueve) { const mx = Math.max(-x0, Math.min(W - x1, dx)), my = Math.max(-y0, Math.min(H - y1, dy)); x0 += mx; x1 += mx; y0 += my; y1 += my; }
+    if (g.l) x0 = Math.max(0, Math.min(x1 - min, x0 + dx)); if (g.r) x1 = Math.min(W, Math.max(x0 + min, x1 + dx));
+    if (g.a) y0 = Math.max(0, Math.min(y1 - min, y0 + dy)); if (g.b) y1 = Math.min(H, Math.max(y0 + min, y1 + dy));
+    corte.c = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; pinta();
+  }
+};
+const suelta = (e) => {
+  const p = dedos.get(e.pointerId); if (!p) return;
+  dedos.delete(e.pointerId);
+  const f = g; if (!f) return; g = null; $('bote').hidden = true;
+  const it = cual, sale = e.type === 'pointercancel';
+  if (f.t === 'texto') {
+    if (!f.va) { if (!sale) escribir(f.m); return; }
+    if (f.bote) it.ed.marcas.splice(it.ed.marcas.indexOf(f.m), 1);
+    miniatura(it); barra(); pinta();
+  } else if (f.t === 'pinza' || f.t === 'linea') { miniatura(it); barra(); pinta(); }
+  else if (f.t === 'pasa' && !sale) {
+    const dx = p[0] - f.x, dy = p[1] - f.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { const n = items[items.indexOf(it) + (dx < 0 ? 1 : -1)]; if (n) elegir(n); }
+    else if (Math.hypot(dx, dy) < 10 && it.clase === 'video' && it.dur) tocarVideo();
+  }
+};
+$('e').onpointerup = suelta; $('e').onpointercancel = suelta;
+
+// ---------- Entregar lo editado ----------
+const tocada = (it) => it.clase === 'imagen' && !it.fijo && (it.ed.rot || it.ed.c || it.ed.marcas.length);
+async function sacar(it) {
+  await abrir(it);
+  const z = zona(it, it.ed), k = document.createElement('canvas'), png = /\.png$/i.test(it.nombre); k.width = z.w; k.height = z.h;
+  const q = k.getContext('2d'); q.setTransform(matriz(it, it.ed, z, 1, 0, 0)); q.drawImage(it.bm, 0, 0, it.W, it.H); pintarMarcas(q, it.ed.marcas);
+  const b = await new Promise((ok) => k.toBlob(ok, png ? 'image/png' : 'image/jpeg', 0.92)); k.width = k.height = 0;
+  if (!b) throw new Error('No se pudo guardar lo editado');
+  const s = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(',') + 1)); r.onerror = () => mal(new Error('No se pudo leer lo editado')); r.readAsDataURL(b); });
+  const P = 1 << 20; for (let i = 0; i < s.length; i += P) manda({ t: 'parte', k: it.k, b64: s.slice(i, i + P) });
+  if (it !== cual) cerrar(it);
+  return { k: it.k, ext: png ? 'png' : 'jpg' };
+}
+async function entregar() {
+  video.pause();
+  const grande = items.find((it) => pesa(it) > MAXIMO && !tocada(it));
+  if (grande) { elegir(grande); return manda({ t: 'no', msg: `${grande.nombre} pesa más de 50 MB` }); }
+  try {
+    const l = [];
+    for (const it of [...items]) {
+      if (tocada(it)) l.push(await enTurno(() => sacar(it)));
+      else if (it.clase === 'video' && (it.callado || cortado(it))) l.push({ k: it.k, video: { de: Math.round(it.de * 1000), a: cortado(it) ? Math.round(it.a * 1000) : 0, callado: !!it.callado } });
+      else l.push({ k: it.k });
+    }
+    manda({ t: 'sale', l });
+  } catch (x) { manda({ t: 'no', msg: x.message }); }
+}
+
+window.recibe = (m) => {
+  if (m.t === 'items') {
+    puedeVideo = m.puedeVideo;
+    const n = m.l.map((x) => ({ ...x, gif: /\.(gif|svg)$/i.test(x.nombre), fijo: /\.(gif|svg)$/i.test(x.nombre), ed: { rot: 0, c: null, marcas: [] }, hist: [], mini: document.createElement('canvas') }));
+    items.push(...n); if (n.length) elegir(n[0]);
+  } else if (m.t === 'uri') { const it = items.find((x) => x.k === m.k); if (!it) return; if (m.uri) it.uri = m.uri; else it.clase = 'archivo'; if (it === cual) mostrar(); cargar(it); }
+  else if (m.t === 'entrega') entregar();
+  else if (m.t === 'para') video.pause();
+  else if (m.t === 'atras') { if (modo === 'texto') finTexto(true); else if (modo) poner(''); else manda({ t: 'cerrar' }); }
+};
+manda({ t: 'lista' });
+</script></body></html>
