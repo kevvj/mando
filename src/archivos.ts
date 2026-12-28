@@ -2,7 +2,6 @@ import { File, FileMode } from 'expo-file-system';
 import { Mando } from '../modules/mando-native/src';
 import { con } from './conexion';
 
-export type Adjunto = { n: number; nombre: string; p: number; ruta?: string };
 const PARTE = 192 * 1024; // múltiplo de 3: cada parte es base64 completo
 const MAX = 50 * 1024 * 1024;
 let sig = Date.now();

@@ -4,7 +4,7 @@ import { ExpoSpeechRecognitionModule as Voz, useSpeechRecognitionEvent } from 'e
 import { AppState, BackHandler, Image, Keyboard, Linking, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { File } from 'expo-file-system';
-import { elegir, nuevoN, subir, type Adjunto } from './archivos';
+import { elegir } from './archivos';
 import { audioBase64, audiosDe, borrarGrabacion, guardarAudio } from './audios';
 import { viendoChat } from './avisos';
 import * as recibidos from './recibidos';
@@ -14,7 +14,9 @@ import { ESTADO } from './Explorador';
 import Muneco from './Muneco';
 import { cerrarPestana } from './cerrar';
 import { C, Icono, Menu, Pedir } from './ui';
-import VistaPrevia, { type Salida } from './VistaPrevia';
+import { mandar, type Salida } from './envios';
+import Subiendo from './Subiendo';
+import VistaPrevia from './VistaPrevia';
 
 // [texto, lo que se manda a la consola, descripción]
 const TECLAS: [string, string, string][] = [
@@ -23,7 +25,6 @@ const TECLAS: [string, string, string][] = [
   ['Ctrl+O', '\x0f', 'Ver detalles'], ['Ctrl+C', '\x03', 'Control C'],
 ];
 const borradores = new Map<string, string>();
-const adjuntos = new Map<string, Adjunto[]>();
 /** A qué se responde. cabeza: el primer renglón que lee Claude. */
 type Cita = { cabeza: string; de: string; s: string; img: string };
 const citas = new Map<string, Cita>();
@@ -37,23 +38,10 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   const vivo = useRef(listo);
   vivo.current = listo;
   const [txt, setTxt] = useState(borradores.get(id) ?? '');
-  const [adj, setAdj] = useState<Adjunto[]>(() => (adjuntos.get(id) ?? []).filter((a) => a.ruta));
   const [cita, setCita] = useState<Cita | null>(citas.get(id) ?? null);
   const ponCita = (c: Cita | null) => { if (c) citas.set(id, c); else citas.delete(id); setCita(c); };
   const campo = useRef<ComponentRef<typeof TextInput>>(null);
-  const quedan = useRef(adj);
-  const ponAdj = (l: Adjunto[]) => { quedan.current = l; adjuntos.set(id, l); setAdj(l); };
-  // Lo de la vista previa: qué se está viendo y, mientras sube, el comentario con el que saldrá solo.
   const [previa, setPrevia] = useState<File[] | null>(null);
-  const solo = useRef<string | null>(null);
-  const juntar = (s: string) => setTxt((t) => [s, t].filter((x) => x.trim()).join('\n'));
-  const noSalio = (msg: string, saliendo?: boolean) => {
-    const pie = solo.current;
-    if (pie === null) return;
-    solo.current = null;
-    if (saliendo) borradores.set(id, [pie, borradores.get(id) ?? ''].filter((x) => x.trim()).join('\n')); else juntar(pie);
-    if (msg) aviso(msg);
-  };
   const [nombrar, setNombrar] = useState(false);
   const [completa, setCompleta] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -84,7 +72,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   // Tras reconectar, el PC ya no sabe qué se estaba viendo.
   useEffect(() => { if (listo) pasar({ t: 'modo', completa: completa || con.version < 2 }); }, [listo]);
   useEffect(() => { if (listo) ver(); else viendo.current = false; }, [listo, id]);
-  useEffect(() => () => { con.enviar({ t: 'soltar' }); quedan.current = quedan.current.filter((a) => a.ruta); adjuntos.set(id, quedan.current); noSalio('Saliste antes de que terminara de subir: no se envió', true); }, [id]);
+  useEffect(() => () => { con.enviar({ t: 'soltar' }); }, [id]);
   useEffect(() => {
     viendoChat(id);
     const s = AppState.addEventListener('change', (x) => { if (x === 'active') viendoChat(id); });
@@ -128,17 +116,15 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     else if (key === 'citar') setTxt((t) => `${t ? t.trimEnd() + '\n' : ''}${s.trim().split('\n').map((l) => '> ' + l).join('\n')}\n`);
     else if (key === 'abrir') { const u = s.match(/https?:\/\/\S+/)?.[0]; if (u) Linking.openURL(u).catch(() => aviso('No se pudo abrir el enlace')); else aviso('No hay enlace en lo seleccionado'); }
   };
-  // pie: el comentario de la vista previa; lo escrito aparte se queda en su lugar.
-  const enviar = (dicho?: string, pie?: string) => {
-    if (dicho === undefined && adj.some((a) => !a.ruta)) return aviso('Espera a que termine de subir');
-    const lo = dicho ?? [pie ?? txt.trimEnd(), ...adj.map((a) => a.ruta)].filter(Boolean).join('\n');
+  const enviar = (dicho?: string) => {
+    const lo = dicho ?? txt.trimEnd();
     const s = cita && lo.trim() ? `${cita.cabeza}\n${lo}` : lo;
     // Que Claude lo lea enseguida, sin esperar a terminar; a una pregunta abierta o a una orden (/) le va un Enter normal.
     const ya = sesion?.estado !== 'waiting' && !s.startsWith('/');
     const ok = s.trim() ? con.enviar({ t: 'texto', id, s, ya }) : con.enviar({ t: 'in', id, d: '\r' });
     if (ok && s !== lo) ponCita(null);
     if (dicho !== undefined) { if (!ok) { setTxt(dicho); aviso('Sin conexión con el PC: quedó escrito'); } }
-    else if (ok) { if (pie === undefined) setTxt(''); ponAdj([]); } else { aviso('Sin conexión con el PC'); if (pie) juntar(pie); }
+    else if (ok) setTxt(''); else aviso('Sin conexión con el PC');
   };
   const enviarR = useRef(enviar); enviarR.current = enviar;
 
@@ -226,7 +212,6 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     onPanResponderRelease: () => { pulsado.current = false; soltar(true); },
     onPanResponderTerminate: () => { pulsado.current = false; soltar(false); },
   })).current;
-  const quitar = (n: number) => { ponAdj(quedan.current.filter((a) => a.n !== n)); if (!quedan.current.length) noSalio(''); };
   const adjuntar = async () => {
     if (!listo) return aviso('Sin conexión con el PC');
     if (con.version < 2) return aviso('Reinicia Mando en el PC para poder enviar archivos');
@@ -235,29 +220,12 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
       if (l.length) setPrevia(l);
     } catch (x) { aviso((x as Error).message); }
   };
-  const subirTodo = async (l: Salida[], pie: string) => {
-    setPrevia(null);
-    if (!l.length) return juntar(pie);
-    solo.current = [solo.current ?? '', pie].filter(Boolean).join('\n'); setTxt('');
-    const nuevos = l.map((x) => ({ ...x, n: nuevoN(), p: 0 }));
-    ponAdj([...quedan.current, ...nuevos.map(({ f, ...a }) => a)]);
-    const cambia = (n: number, c: Partial<Adjunto>) => ponAdj(quedan.current.map((a) => (a.n === n ? { ...a, ...c } : a)));
-    for (const { f, n, nombre } of nuevos) {
-      const sigue = () => quedan.current.some((a) => a.n === n);
-      if (!sigue()) continue;
-      try {
-        const ruta = await subir(f, nombre, (p) => { if (sigue()) cambia(n, { p }); }, sigue);
-        if (ruta && sigue()) cambia(n, { ruta });
-      } catch (x) { if (sigue()) { noSalio(`${(x as Error).message}. No se envió`); quitar(n); } }
-    }
+  // Sale aparte: mientras sube se puede seguir escribiendo o salir del chat.
+  const mandarTodo = (l: Salida[]) => {
+    setPrevia(null); setTxt('');
+    if (!l.length) return;
+    mandar(id, l, cita?.cabeza ?? ''); ponCita(null);
   };
-  // Se manda solo cuando todo subió. Con una pregunta abierta no: el Enter la contestaría.
-  useEffect(() => {
-    if (solo.current === null || !adj.length || adj.some((a) => !a.ruta)) return;
-    if (sesion?.estado === 'waiting') return noSalio('Claude te está preguntando algo: contéstale y luego envía');
-    const pie = solo.current; solo.current = null;
-    enviarR.current(undefined, pie);
-  }, [adj]);
   const zoom = (d: number) => { letra = Math.min(20, Math.max(8, letra + d)); pasar({ t: 'letra', px: letra }); };
   const modo = (c: boolean) => { setCompleta(c); toda.current = c; pasar({ t: 'modo', completa: c }); if (c) ver(); };
   const est = ESTADO[sesion?.estado ?? ''];
@@ -283,6 +251,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         onCustomMenuSelection={(ev) => elegido(ev.nativeEvent)} onRenderProcessGone={() => { agrandar(''); viendo.current = false; web.current?.reload(); }}
       />
       {!grande && <>
+      <Subiendo id={id} listo={listo} />
       <ScrollView horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={e.teclas}>
         {TECLAS.map(([n, d, l]) => (
           <Pressable key={n} accessibilityLabel={l} onPress={() => con.enviar({ t: 'in', id, d })} style={({ pressed }) => [e.tecla, pressed && { backgroundColor: '#444' }]}>
@@ -290,16 +259,6 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
           </Pressable>
         ))}
       </ScrollView>
-      {adj.length > 0 && (
-        <ScrollView horizontal style={{ flexGrow: 0 }} keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false} contentContainerStyle={e.teclas}>
-          {adj.map((a) => (
-            <Pressable key={a.n} onPress={() => quitar(a.n)} accessibilityLabel={`Quitar ${a.nombre}`} style={[e.tecla, { flexDirection: 'row', gap: 8 }]}>
-              <Text style={[e.tt, { maxWidth: 180 }]} numberOfLines={1} ellipsizeMode="middle">{a.nombre}</Text>
-              <Text style={{ color: C.dim, fontSize: 13 }}>{a.ruta ? '✕' : `${Math.round(a.p * 100)}%`}</Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      )}
       {cita && (
         <View style={e.cita}>
           <Icono n="responder" size={20} color={C.claude} />
@@ -329,7 +288,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         ) : (
           <TextInput ref={campo} style={e.campo} value={txt} onChangeText={setTxt} placeholder="Escríbele a Claude" placeholderTextColor={C.dim} multiline autoCapitalize="sentences" />
         )}
-        {txt.trim() || adj.length ? (
+        {txt.trim() ? (
           <Pressable onPress={() => enviar()} accessibilityLabel="Enviar" style={({ pressed }) => [e.env, (pressed || !listo) && { opacity: 0.5 }]}><Icono n="enviar" color="#000" /></Pressable>
         ) : (
           <View {...mic.panHandlers} accessibilityLabel="Mantén pulsado para grabar un audio" accessibilityRole="button"
@@ -339,7 +298,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         )}
       </View>
       </>}
-      {previa && <VistaPrevia archivos={previa} texto={txt} onCerrar={(s) => { setPrevia(null); setTxt(s); }} onEnviar={subirTodo} />}
+      {previa && <VistaPrevia archivos={previa} texto={txt} onCerrar={(s) => { setPrevia(null); setTxt(s); }} onEnviar={mandarTodo} />}
       {menu && <Menu onClose={() => setMenu(false)} items={[
         ...(sesion?.enPc ? [] : [{ label: 'Abrir pestaña en el PC', onPress: () => { con.enviar({ t: 'pc', id }); } }]),
         ...(con.version < 2 ? [] : [

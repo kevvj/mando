@@ -259,7 +259,7 @@ function quitar(it) {
 function elegir(it) {
   if (it === cual) return;
   if (cual?.clase === 'imagen') cerrar(cual);
-  video.pause(); cual = it; mostrar(); cargar(it);
+  video.pause(); cual = it; manda({ t: 'elige', k: it.k }); mostrar(); cargar(it);
 }
 /** Lo que se ve según el tipo. */
 function mostrar() {
@@ -452,6 +452,7 @@ async function entregar() {
       else if (it.clase === 'video' && (it.callado || cortado(it))) l.push({ k: it.k, video: { de: Math.round(it.de * 1000), a: cortado(it) ? Math.round(it.a * 1000) : 0, callado: !!it.callado } });
       else l.push({ k: it.k });
     }
+    for (const h of l) { const it = items.find((x) => x.k === h.k); try { if (it?.vista) h.mini = it.mini.toDataURL('image/jpeg', 0.7); } catch {} }
     manda({ t: 'sale', l });
   } catch (x) { manda({ t: 'no', msg: x.message }); }
 }

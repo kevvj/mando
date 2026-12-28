@@ -10,6 +10,7 @@ import Chat from './Chat';
 import Credenciales from './Credenciales';
 import { con } from './conexion';
 import Explorador, { olvidarCarpetas } from './Explorador';
+import { enCamino } from './envios';
 import MisPc from './MisPc';
 import { agregar, cambiarPc, cargarPcs, dejarDeAvisar, elegido, guardarPcs, llaveAdmin, moverAdmin, nombrePc, porDireccion, quitar, type Pcs, type Vinculo } from './pcs';
 import { Btn, C, Linea, Logo, Pedir } from './ui';
@@ -184,7 +185,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   ocupado.current = abriendo || verPcs || vincula !== null || pideNombre;
   const revisar = async () => {
     await prepararEnFondo();
-    if (interfazLista() && !guardado.chat && !ocupado.current && AppState.currentState === 'active') {
+    if (interfazLista() && !guardado.chat && !ocupado.current && !enCamino() && AppState.currentState === 'active') {
       ToastAndroid.show('Actualizando…', ToastAndroid.SHORT);
       recargarYa(guardado.ruta, desbloqueado).catch(() => {});
     }
@@ -194,7 +195,7 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     const s = AppState.addEventListener('change', (x) => {
       if (x === 'background') { salio = Date.now(); return; }
       if (x !== 'active') return;
-      if (salio && Date.now() - salio > 120_000 && !guardado.chat && !ocupado.current && apkLista()) return actualizar();
+      if (salio && Date.now() - salio > 120_000 && !guardado.chat && !ocupado.current && !enCamino() && apkLista()) return actualizar();
       revisar();
     });
     const r = setInterval(revisar, 10 * 60_000);
