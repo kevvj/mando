@@ -6,7 +6,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none
 #t{position:absolute;left:6px;right:6px;top:2px;bottom:0;overflow:hidden;font:12px/1.35 monospace;color:#e6e6e6;display:flex;flex-direction:column}
 #m{margin-top:auto;font-family:sans-serif;font-size:1.2em;line-height:1.45}
 #m,#v{flex:none;-webkit-user-select:text;user-select:text}
-#m a{color:#7fb3ff;text-decoration:underline}
+#m a,#v a,#v a span{color:#7fb3ff!important;text-decoration:underline}
 #v>div{min-height:1.35em;white-space:pre-wrap;overflow-wrap:anywhere;box-sizing:border-box}
 #v>.arte{white-space:pre;overflow:hidden;text-overflow:ellipsis}
 #v>.tabla{white-space:pre;overflow:hidden}
@@ -169,6 +169,13 @@ function parrafos() {
       if (!t) { vacia = true; u = null; continue; }
     }
     const sangria = t.search(/\S/), palabra = t.trimStart().split(' ')[0];
+    // Un enlace que no cabía en el PC sigue en el renglón de abajo: se une sin espacio.
+    if (u && !vacia && !u.tipo && sangria === u.cuelga && u.largo >= term.cols - 4 && /https?:\/\/\S*$/.test(texto(u.s)) && !/^https?:/.test(palabra)
+      && u.s[u.s.length - 1][1].includes('underline') && s.find(([x]) => x.trim())?.[1].includes('underline')) {
+      u.s.push(...sinInicio(s, sangria));
+      u.largo = t.length;
+      continue;
+    }
     if (u && !vacia && !u.tipo && !u.hueco && !/^[⏵⏸/]/.test(palabra) && sangria === u.cuelga && !VINETA.exec(t)[1].trim() && !/^\d/.test(palabra) && barras < 3 && u.largo + 1 + palabra.length >= term.cols - 4) {
       u.s.push([' ', ''], ...sinInicio(s, sangria));
       u.largo = t.length;
@@ -187,7 +194,7 @@ let completa = false;
 document.getElementById('logo').innerHTML = [' ▐▛███▛█', '▝▜██████▀', ' ▝▝   ▝▝'].map(esc).join('\n');
 // Enlaces: [texto](url) o la dirección sola.
 const ENLACE = /\[([^\]\n]+)\]\(([^)\s"]+)\)|(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]'*])/g;
-const fino = (s) => s.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? `<code>${esc(x.slice(1, -1))}</code>`
+const fino = (s) => s.split(/(`[^`\n]+`)/).map((x, i) => (i % 2 ? (/^`https?:\/\/[^\s"]+`$/.test(x) ? `<a href="${esc(x.slice(1, -1))}">${esc(x.slice(1, -1))}</a>` : `<code>${esc(x.slice(1, -1))}</code>`)
   : esc(x).replace(ENLACE, (t, a, u, l) => (l ? `<a href="${l}">${l}</a>` : /^https?:/.test(u) ? `<a href="${u}">${a}</a>` : a === u ? a : `${a} (${u})`)).replace(/\*\*([^\n]+?)\*\*/g, '<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*\n]*)\*/g, '$1<em>$2</em>'))).join('');
 function markdown(s) {
   const r = [], l = s.split('\n');
@@ -544,6 +551,25 @@ let reloj, pegado = true;
 const alFinal = () => { if (getSelection().isCollapsed) caja.scrollTop = caja.scrollHeight; };
 const boton = () => { pegado = caja.scrollTop + caja.clientHeight >= caja.scrollHeight - 4; bajar.style.display = pegado ? 'none' : 'block'; if (!completa && caja.scrollTop < caja.clientHeight * 1.5) pedirAntes(); };
 let tarda = 0;
+/** Los trozos de un renglón, con sus direcciones (aunque cambien de estilo a la mitad) como enlaces que se tocan. */
+function conEnlaces(s) {
+  const trozo = (t, e) => (e ? `<span style="${e}">${esc(t)}</span>` : esc(t));
+  const urls = [...texto(s).matchAll(/https?:\/\/[^\s<>"│]+[^\s<>"│.,;:!?)\]'*`]/g)].map((m) => [m.index, m.index + m[0].length, m[0]]);
+  let html = '', pos = 0;
+  for (const [t, e] of s) {
+    let k = 0;
+    for (const [a, b, url] of urls) {
+      const x = Math.max(a - pos, k), y = Math.min(b - pos, t.length);
+      if (y <= x) continue;
+      if (x > k) html += trozo(t.slice(k, x), e);
+      html += `<a href="${esc(url)}">${trozo(t.slice(x, y), e)}</a>`;
+      k = y;
+    }
+    if (k < t.length) html += trozo(t.slice(k), e);
+    pos += t.length;
+  }
+  return html;
+}
 function pintar() { reloj ??= setTimeout(() => { const a = performance.now(); dibujar(); tarda = performance.now() - a; }, Math.max(50, tarda * 4)); }
 function dibujar() {
   reloj = null;
@@ -558,7 +584,7 @@ function dibujar() {
       const c = Math.min(p.cuelga || 0, 8);
       if (c) css = `padding-left:${c}ch;text-indent:-${c}ch`;
     } else if (p.tipo === 'tabla' && p.t.length > mias.cols) css = `font-size:${Math.max(0.5, mias.cols / p.t.length).toFixed(3)}em`;
-    const html = p.s.map(([t, e]) => (e ? `<span style="${e}">${esc(t)}</span>` : esc(t))).join('');
+    const html = conEnlaces(p.s);
     let d = vivo.children[i];
     if (!d) vivo.appendChild(d = document.createElement('div'));
     const clave = p.tipo + css + html;
