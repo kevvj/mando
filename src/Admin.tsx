@@ -5,15 +5,18 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, Text, ToastAndroid, View } from 'react-native';
 import nacl from 'tweetnacl';
 import { con, type Aprobado, type PedidoAdmin } from './conexion';
+import { llaveAdmin } from './pcs';
 import { Btn, C, Hoja, Largo } from './ui';
 
 // La llave que aprueba solo está aquí; el PC tiene la parte pública. Aprobar pide la huella o la clave de 4 números.
 type Guardado = { semilla: string; sal: string; pin: string; fallos: number; hasta: number };
-const LLAVE = 'admin', INTENTOS = 5, CASTIGO = 15 * 60_000;
+const INTENTOS = 5, CASTIGO = 15 * 60_000;
 const { hex, deHex } = require('../comun/cifrado') as { hex(u: Uint8Array): string; deHex(s: string): Uint8Array };
 const utf8 = (s: string) => new TextEncoder().encode(s);
-const leer = async (): Promise<Guardado | null> => JSON.parse((await SecureStore.getItemAsync(LLAVE)) ?? 'null');
-const guardar = (g: Guardado) => SecureStore.setItemAsync(LLAVE, JSON.stringify(g));
+// La del PC elegido. Quien lee y luego guarda la pide una sola vez: si se cambia de PC en medio, no se mezclan.
+const llave = () => llaveAdmin(con.sala);
+const leer = async (l = llave()): Promise<Guardado | null> => JSON.parse((await SecureStore.getItemAsync(l)) ?? 'null');
+const guardar = (g: Guardado, l: string) => SecureStore.setItemAsync(l, JSON.stringify(g));
 const resumen = (sal: string, pin: string) => hex(nacl.hash(utf8(`${sal}:${pin}`)));
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.LONG);
 const SIN_PERMISO = 'Este celular no está autorizado. Actívalo en el menú de los tres puntos del inicio';
@@ -47,11 +50,11 @@ const conHuella = async (promptMessage = 'Aprobar como administrador') => {
 };
 /** '' si es correcta, o qué pasó. El intento se anota antes de decir si acertó. */
 async function probar(pin: string): Promise<string> {
-  const g = await leer();
+  const l = llave(), g = await leer(l);
   if (!g) return SIN_PERMISO;
   if (Date.now() < g.hasta) return `Bloqueada. Prueba en ${Math.ceil((g.hasta - Date.now()) / 60_000)} min`;
   const bien = resumen(g.sal, pin) === g.pin, fallos = bien ? 0 : g.fallos + 1, bloquea = fallos >= INTENTOS;
-  await guardar({ ...g, fallos: bloquea ? 0 : fallos, hasta: bloquea ? Date.now() + CASTIGO : 0 });
+  await guardar({ ...g, fallos: bloquea ? 0 : fallos, hasta: bloquea ? Date.now() + CASTIGO : 0 }, l);
   return bien ? '' : bloquea ? 'Demasiados intentos. Bloqueada 15 min' : `Clave incorrecta. Intentos que quedan: ${INTENTOS - fallos}`;
 }
 
@@ -161,8 +164,8 @@ export default function Admin({ listo }: { listo: boolean }) {
   const crear = (pin: string) => una(async () => {
     if (alta === 'crear') { primero.current = pin; setError(''); return setAlta('repetir'); }
     if (pin !== primero.current) { setError('No coinciden. Empieza otra vez'); return setAlta('crear'); }
-    const semilla = getRandomBytes(32), sal = hex(getRandomBytes(16)), { publicKey } = nacl.sign.keyPair.fromSeed(semilla);
-    await guardar({ semilla: hex(semilla), sal, pin: resumen(sal, pin), fallos: 0, hasta: 0 });
+    const l = llave(), semilla = getRandomBytes(32), sal = hex(getRandomBytes(16)), { publicKey } = nacl.sign.keyPair.fromSeed(semilla);
+    await guardar({ semilla: hex(semilla), sal, pin: resumen(sal, pin), fallos: 0, hasta: 0 }, l);
     setCodigo(await codigoDe(publicKey));
     setAlta('codigo');
     con.enviar({ t: 'admin-alta-si', pub: hex(publicKey) });

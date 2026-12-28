@@ -8,9 +8,11 @@ import { alTocarAviso } from './avisos';
 import Boot from './Boot';
 import Chat from './Chat';
 import Credenciales from './Credenciales';
-import { cargarVinculo, con, guardarVinculo, type Vinculo } from './conexion';
-import Explorador from './Explorador';
-import { Btn, C, Linea, Logo } from './ui';
+import { con } from './conexion';
+import Explorador, { olvidarCarpetas } from './Explorador';
+import MisPc from './MisPc';
+import { agregar, cambiarPc, cargarPcs, dejarDeAvisar, elegido, guardarPcs, llaveAdmin, moverAdmin, nombrePc, porDireccion, quitar, type Pcs, type Vinculo } from './pcs';
+import { Btn, C, Linea, Logo, Pedir } from './ui';
 import BarraFondo from './BarraFondo';
 import { apkLista, avanceFondo, interfazLista, prepararEnFondo, recargarYa, tomarRecarga } from './update';
 import Vincular from './Vincular';
@@ -67,7 +69,14 @@ let guardado: { ruta: string; chat: { id: string; titulo: string } | null } = { 
 let pedido = 0;
 
 function Principal({ actualizar }: { actualizar: () => void }) {
-  const [v, setV] = useState<Vinculo | null | undefined>(undefined);
+  const [pcs, setPcs] = useState<Pcs | undefined>(undefined);
+  const pcsR = useRef(pcs);
+  const pc = pcs && elegido(pcs);
+  const [verPcs, setVerPcs] = useState(false);
+  /** Escaneando otro PC: '' uno más; si no, la sala del que se vincula de nuevo. */
+  const [vincula, setVincula] = useState<string | null>(null);
+  /** Recién agregado: al conectar se le pregunta el nombre. */
+  const [nuevoPc, setNuevoPc] = useState('');
   const [ruta, setRuta] = useState(guardado.ruta);
   const [chat, setChat] = useState(guardado.chat);
   const [abriendo, setAbriendo] = useState(false);
@@ -81,18 +90,65 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   const nuevo = useRef({ n: 0, titulo: '' });
   guardado = { ruta, chat };
 
-  useEffect(() => { cargarVinculo().then((x) => { setV(x); con.iniciar(x); }); return () => con.iniciar(null); }, []);
-  useEffect(() => con.oir((m) => {
-    if (m.t === 'abierta' && m.n === nuevo.current.n) { setAbriendo(false); setChat({ id: m.id, titulo: nuevo.current.titulo }); }
-    else if (m.t === 'error' && (!m.n || m.n === nuevo.current.n)) { setAbriendo(false); Alert.alert('Mando', m.msg); }
-  }), []);
-  useEffect(() => alTocarAviso((d) => {
+  const ponerPcs = (x: Pcs, guarda = true) => {
+    pcsR.current = x; setPcs(x);
+    if (guarda) guardarPcs(x).catch(() => ToastAndroid.show('No se pudo guardar la lista de PC', ToastAndroid.LONG));
+  };
+  /** Deja el PC anterior del todo y pasa al que quedó elegido en x. */
+  const pasarA = (x: Pcs) => {
+    dejarDeAvisar(); olvidarCarpetas();
+    guardado = { ruta: '', chat: null }; nuevo.current.n = -1;
+    setAbriendo(false); setCarga(false); setHalando(false); setRuta(''); setChat(null);
+    ponerPcs(x); con.iniciar(elegido(x));
+  };
+  const elegir = (s: string) => { const x = pcsR.current; if (x && x.cual !== s && x.lista.some((p) => p.s === s)) pasarA({ ...x, cual: s }); };
+  const vincular = async (v: Vinculo) => {
+    const x = pcsR.current ?? { lista: [], cual: '' }, de = vincula ?? '';
+    const ya = x.lista.some((p) => p.s === v.s);
+    if (de && de !== v.s) await moverAdmin(llaveAdmin(de), llaveAdmin(v.s)).catch(() => {});
+    setVincula(null);
+    if (!ya && !de && x.lista.length) setNuevoPc(v.s);
+    pasarA(agregar(pcsR.current ?? x, v, de));
+    if (ya && !de) ToastAndroid.show('Ese PC ya estaba en la lista', ToastAndroid.SHORT);
+  };
+  const quitarPc = (s: string) => {
+    const x = pcsR.current;
+    if (!x) return;
+    if (x.cual === s) { setVerPcs(false); pasarA(quitar(x, s)); } else ponerPcs(quitar(x, s));
+  };
+  // Una notificación tocada puede llegar antes de saber qué PC hay.
+  const espera = useRef<Parameters<Parameters<typeof alTocarAviso>[0]>[0] | null>(null);
+  const irAviso = (d: NonNullable<typeof espera.current>) => {
+    const x = pcsR.current;
+    if (!x) { espera.current = d; return; }
+    if (d.pc) {
+      const p = porDireccion(x, d.pc);
+      if (!p) return ToastAndroid.show('Esa notificación es de un PC que ya quitaste', ToastAndroid.LONG);
+      if (p.s !== x.cual) pasarA({ ...x, cual: p.s });
+    }
     const c = d.id ? { id: d.id, titulo: d.titulo } : null;
     const r = c ? guardado.ruta : /^(\.\.|[A-Za-z]:|\/)/.test(d.ruta) ? '' : d.ruta; // fuera de proyectos: al inicio
     guardado = { ruta: r, chat: c }; // por si justo ahora se bloquea y pide la huella
     nuevo.current.n = -1; // si se estaba abriendo otro, ya no salta a ese
-    setAbriendo(false); setRuta(r); setChat(c);
+    setVerPcs(false); setVincula(null); setAbriendo(false); setRuta(r); setChat(c);
+  };
+  useEffect(() => {
+    let vivo = true;
+    // Si Android no deja leer lo guardado, no se escribe encima: la próxima vez puede poder.
+    cargarPcs().catch(() => ({ lista: [], cual: '' }) as Pcs).then((x) => {
+      if (!vivo) return;
+      ponerPcs(x, false); con.iniciar(elegido(x));
+      const d = espera.current; espera.current = null;
+      if (d) irAviso(d);
+    });
+    return () => { vivo = false; con.iniciar(null); };
+  }, []);
+  useEffect(() => con.oir((m) => {
+    if (m.t === 'hola') { const x = pcsR.current, p = x && elegido(x); if (x && p && m.pc && p.h !== m.pc) ponerPcs(cambiarPc(x, p.s, { h: m.pc })); }
+    else if (m.t === 'abierta' && m.n === nuevo.current.n) { setAbriendo(false); setChat({ id: m.id, titulo: nuevo.current.titulo }); }
+    else if (m.t === 'error' && (!m.n || m.n === nuevo.current.n)) { setAbriendo(false); Alert.alert('Mando', m.msg); }
   }), []);
+  useEffect(() => alTocarAviso(irAviso), []);
   useEffect(() => { if (!listo) setAbriendo(false); }, [listo]);
   // Conectar suele ser rápido: basta la barrita. El texto sale solo si tarda.
   useEffect(() => {
@@ -124,7 +180,8 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   // máx. cada 20 s). La interfaz nueva entra apenas está bajada (recarga de un segundo, vuelve a la misma carpeta),
   // nunca dentro de un chat: ahí espera a que se salga. Una APK ya bajada se instala al volver a la app tras 2 min fuera.
   const ocupado = useRef(false);
-  ocupado.current = abriendo;
+  const pideNombre = listo && !!pc?.h && nuevoPc === pc.s;
+  ocupado.current = abriendo || verPcs || vincula !== null || pideNombre;
   const revisar = async () => {
     await prepararEnFondo();
     if (interfazLista() && !guardado.chat && !ocupado.current && AppState.currentState === 'active') {
@@ -150,30 +207,32 @@ function Principal({ actualizar }: { actualizar: () => void }) {
     if (con.enviar({ t: 'abrir', n: pedido, ruta: r })) setAbriendo(true);
     else ToastAndroid.show('Sin conexión con el PC', ToastAndroid.SHORT);
   };
-  const desvincular = async () => { await guardarVinculo(null); con.iniciar(null); setV(null); setRuta(''); setChat(null); };
-  const olvidar = () => Alert.alert('¿Desvincular este PC?', 'Para volver a entrar tendrás que escanear el código otra vez.', [
-    { text: 'Cancelar', style: 'cancel' }, { text: 'Desvincular', style: 'destructive', onPress: desvincular },
-  ]);
 
-  if (v === undefined) return null;
-  if (!v) return <Vincular onListo={async (x) => { await guardarVinculo(x); setV(x); con.iniciar(x); }} />;
+  if (!pcs) return null;
+  if (!pc) return <Vincular key="primero" onListo={vincular} />;
+  const varios = pcs.lista.length > 1, nombre = nombrePc(pc), quien = varios ? `«${nombre}»` : 'Tu PC';
+  // Con otra llave por PC, nada de lo que estaba en pantalla (permisos, contraseñas a medias) pasa al otro.
   return (
-    <View style={{ flex: 1 }}>
+    <View key={pc.s} style={{ flex: 1 }}>
       {/* Una sola barrita a la vez: manda la de actualizar, luego la de halar y luego esta. */}
       <Linea activa={!bajando && !halando && (estado === 'conectando' || abriendo || carga)} />
       {!listo && (estado !== 'conectando' || tarda) && (
         <View style={{ backgroundColor: C.panel2, paddingVertical: 9, paddingHorizontal: 16, gap: 8 }}>
           <Text style={{ color: estado === 'conectando' ? C.dim : C.aviso, textAlign: 'center' }}>
-            {estado === 'conectando' ? 'Conectando con tu PC…' : estado === 'sin-pc' ? 'Tu PC está apagado, suspendido o sin internet.' : 'Este celular ya no está vinculado.'}
+            {estado === 'conectando' ? `Conectando con ${varios ? quien : 'tu PC'}…` : estado === 'sin-pc' ? `${quien} está apagado, suspendido o sin internet.` : `Este celular ya no está vinculado${varios ? ` a ${quien}` : ''}.`}
           </Text>
-          {estado === 'rechazado' && <Btn label="Vincular de nuevo" onPress={desvincular} />}
+          {estado === 'rechazado' && <Btn label="Vincular de nuevo" onPress={() => setVincula(pc.s)} />}
+          {estado !== 'conectando' && varios && <Btn label="Cambiar de PC" onPress={() => setVerPcs(true)} />}
         </View>
       )}
       {chat
         ? <Chat key={chat.id} id={chat.id} titulo={chat.titulo} sesion={sesiones.find((s) => s.id === chat.id)} listo={listo} atras={() => setChat(null)} carga={setCarga} />
-        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} olvidar={olvidar} carga={setCarga} halando={setHalando} />}
+        : <Explorador key={ruta} ruta={ruta} sesiones={sesiones} listo={listo} abriendo={abriendo} ir={setRuta} atras={atras} verChat={(id, titulo) => setChat({ id, titulo })} abrir={abrir} pc={nombre} varios={varios} verPcs={() => setVerPcs(true)} carga={setCarga} halando={setHalando} />}
       <Admin listo={listo} />
       <Credenciales />
+      {verPcs && <MisPc pcs={pcs} estado={estado} cerrar={() => setVerPcs(false)} elegir={elegir} agregar={() => setVincula('')} nombrar={(s, n) => { const x = pcsR.current; if (x) ponerPcs(cambiarPc(x, s, { n })); }} quitar={quitarPc} />}
+      {pideNombre && <Pedir titulo="¿Cómo le pones a este PC?" valor={pc.h} onClose={() => setNuevoPc('')} onOk={(n) => { const x = pcsR.current; if (x) ponerPcs(cambiarPc(x, pc.s, { n })); }} />}
+      {vincula !== null && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg, zIndex: 30 }}><Vincular titulo={vincula ? `Vincula de nuevo ${quien}` : 'Agrega otro PC'} onListo={vincular} onCancelar={() => setVincula(null)} /></View>}
     </View>
   );
 }

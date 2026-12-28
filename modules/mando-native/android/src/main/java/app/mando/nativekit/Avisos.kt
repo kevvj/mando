@@ -47,13 +47,25 @@ class Avisos : Service() {
     @Volatile private var vivo = false
     /** Chat que está en pantalla: de ese no hace falta avisar. */
     @Volatile var viendo = ""
+    /** El PC que se está escuchando. */
+    @Volatile private var direccion = ""
+    /** Respuestas que todavía van en camino. */
+    @Volatile private var enCamino = 0
+    /** La app pidió parar: se para apenas salga lo que va en camino. */
+    @Volatile private var dejando = false
 
     fun empezar(ctx: Context, url: String, clave: String, lista: String) {
-      if (vivo) return
+      dejando = false
+      // Con una respuesta en camino a otro PC se espera: la app lo vuelve a pedir en cada cambio.
+      if (vivo && (direccion == url || enCamino > 0)) return
       ctx.startForegroundService(Intent(ctx, Avisos::class.java).putExtra("url", url).putExtra("clave", clave).putExtra("lista", lista))
     }
 
     fun parar(ctx: Context) {
+      if (vivo && enCamino > 0) {
+        dejando = true
+        return
+      }
       ctx.stopService(Intent(ctx, Avisos::class.java))
     }
   }
@@ -95,6 +107,12 @@ class Avisos : Service() {
   private val sinBotones = mutableSetOf<String>()
   /** Tras confirmar una respuesta, se espera a que Claude empiece a trabajar. */
   private var hasta = 0L
+  /** El PC que se estaba escuchando cuando se contestó una notificación de otro: después se vuelve a él. */
+  private class Otro(val url: String, val clave: ByteArray, val antes: Map<String, Sesion>)
+  private var vuelta: Otro? = null
+  /** Respuestas para otro PC que esperan su turno. */
+  private val cola = ArrayDeque<Intent>()
+  private val reconecta = Runnable { conectar() }
 
   override fun onBind(i: Intent?): IBinder? = null
 
@@ -110,19 +128,55 @@ class Avisos : Service() {
       stopSelf()
       return START_NOT_STICKY
     }
-    if (!vivo) arrancar(i)
     // Si Android lo relanza después de matarlo, esa respuesta ya es vieja: no se repite.
-    if (i.hasExtra("n") && flags and START_FLAG_REDELIVERY == 0) responder(i)
+    atender(i, i.hasExtra("n") && flags and START_FLAG_REDELIVERY == 0)
     return START_REDELIVER_INTENT
+  }
+
+  private fun atender(i: Intent, contesta: Boolean) {
+    if (!vivo) arrancar(i)
+    else if (i.getStringExtra("url") != url) {
+      // Es de otro PC. Con una respuesta en camino, primero termina esa: por una conexión solo va lo de su PC.
+      if (envios.isNotEmpty()) {
+        if (contesta) cola.add(i)
+        enCamino = envios.size + cola.size
+        return
+      }
+      otro(i, contesta)
+    }
+    if (contesta) responder(i)
   }
 
   private fun arrancar(i: Intent) {
     vivo = true
     url = i.getStringExtra("url")!!
+    direccion = url
     clave = i.getStringExtra("clave")!!.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     antes = leer(i.getStringExtra("lista")!!)
     despierto = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mando:avisos").apply { acquire(MAX_MS) }
     mano.postDelayed({ stopSelf() }, MAX_MS)
+    conectar()
+  }
+
+  /** Ya está vivo y esto es de otro PC: lo pidió la app (se cambió de PC) o se contestó una notificación vieja. */
+  private fun otro(i: Intent, contesta: Boolean) {
+    if (!contesta) vuelta = null else if (vuelta == null) vuelta = Otro(url, clave, antes)
+    pasar(i.getStringExtra("url")!!, i.getStringExtra("clave")!!.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), leer(i.getStringExtra("lista")!!))
+  }
+
+  private fun pasar(nueva: String, k: ByteArray, lista: Map<String, Sesion>) {
+    mano.removeCallbacks(reconecta)
+    val vieja = ws
+    ws = null
+    llaveLista = null
+    vieja?.cancel()
+    url = nueva
+    direccion = nueva
+    clave = k
+    antes = lista
+    espera = 1000
+    hasta = 0
+    if (activos(lista).isNotEmpty()) getSystemService(NotificationManager::class.java).notify(FIJA, fija(lista))
     conectar()
   }
 
@@ -133,6 +187,9 @@ class Avisos : Service() {
 
   override fun onDestroy() {
     vivo = false
+    direccion = ""
+    enCamino = 0
+    dejando = false
     mano.removeCallbacksAndMessages(null)
     ws?.cancel()
     ws = null
@@ -209,7 +266,7 @@ class Avisos : Service() {
       if (cual !== ws) return@post
       ws = null
       llaveLista = null
-      mano.postDelayed({ conectar() }, espera)
+      mano.postDelayed(reconecta, espera)
       espera = minOf(espera * 2, 60_000L)
     }
   }
@@ -252,6 +309,14 @@ class Avisos : Service() {
   }
 
   private fun quizasParar() {
+    if (envios.isEmpty() && cola.isNotEmpty()) return atender(cola.removeFirst(), true)
+    if (envios.isEmpty() && dejando) return stopSelf()
+    val v = vuelta
+    if (v != null) {
+      if (envios.isNotEmpty() || System.currentTimeMillis() < hasta) return
+      vuelta = null
+      return pasar(v.url, v.clave, v.antes)
+    }
     if (envios.isEmpty() && System.currentTimeMillis() >= hasta && antes.values.none { it.estado == "busy" || it.estado == "waiting" }) stopSelf()
   }
 
@@ -320,6 +385,7 @@ class Avisos : Service() {
     if (s.pregunta.isNotEmpty()) datos.put("p", s.pregunta)
     val e = Envio(id, s, datos.toString(), dicho)
     envios[n] = e
+    enCamino = envios.size + cola.size
     estado(e, "Enviando…", ENVIAR_MS + 10_000)
     mandar(e)
     mano.postDelayed({ confirmar(n, SIN_CONEXION) }, ENVIAR_MS)
@@ -337,12 +403,14 @@ class Avisos : Service() {
 
   private fun confirmar(n: String, error: String) {
     val e = envios.remove(n) ?: return
+    enCamino = envios.size + cola.size
     // Si mientras tanto Claude ya preguntó otra cosa, ese aviso se queda.
     val otra = antes[e.id]?.let { it.estado == "waiting" && it.pregunta != e.s.pregunta } == true
     if (error.isEmpty()) {
       hasta = System.currentTimeMillis() + 6000
       mano.postDelayed({ quizasParar() }, 6500)
       if (!otra) estado(e, "Enviado", 3000)
+      if (cola.isNotEmpty() || dejando) quizasParar()
       return
     }
     // Lo escrito no se pierde: queda a la vista y se puede volver a intentar.
@@ -370,7 +438,7 @@ class Avisos : Service() {
 
   /** Abre ese chat; si se cerró (id vacío), su carpeta. */
   private fun alChat(n: Int, id: String, s: Sesion) = tocar(n) {
-    it.putExtra("mandoRuta", s.ruta).putExtra("mandoTitulo", s.titulo).putExtra("mandoChat", id)
+    it.putExtra("mandoRuta", s.ruta).putExtra("mandoTitulo", s.titulo).putExtra("mandoChat", id).putExtra("mandoPc", url)
   }
 
   /** Con un número distinto por chat: si no, Android le pondría a todas el destino de la última. */

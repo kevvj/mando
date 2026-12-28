@@ -1,7 +1,7 @@
 import { getRandomBytes } from 'expo-crypto';
-import * as SecureStore from 'expo-secure-store';
 import { AppState } from 'react-native';
-import { avisarAlTerminar, noAvisar } from './avisos';
+import { avisarAlTerminar } from './avisos';
+import type { Vinculo } from './pcs';
 
 type Canal = { cifrar(u: Uint8Array): Uint8Array; descifrar(u: Uint8Array): Uint8Array };
 const { canal, deHex } = require('../comun/cifrado') as {
@@ -9,7 +9,6 @@ const { canal, deHex } = require('../comun/cifrado') as {
   canal(clave: Uint8Array, salCel: Uint8Array, salPc: Uint8Array, soyPc: boolean): Canal;
 };
 
-export type Vinculo = { r: string; s: string; k: string };
 export type Sesion = { id: string; sid: string; ruta: string; estado: string; titulo: string; enPc: boolean; creada: number };
 export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[] };
 /** Límites del plan de Claude: porcentaje usado y cuándo se reinicia (segundos). */
@@ -48,18 +47,12 @@ export type Mensaje =
 /** sin-pc: el PC está apagado o sin internet · rechazado: hay que volver a vincular */
 export type Estado = 'conectando' | 'sin-pc' | 'listo' | 'rechazado';
 
-const LLAVE = 'vinculo';
-
 export function leerQR(txt: string): Vinculo | null {
   const m = /^mando:\/\/v\?r=([^&]+)&s=([0-9a-f]{40})&k=([0-9a-f]{64})$/.exec(txt.trim());
   if (!m) return null;
   const r = decodeURIComponent(m[1]);
   return /^wss:\/\/[\w.-]+(:\d+)?(\/i\/[0-9a-f]{32})?$/.test(r) ? { r, s: m[2], k: m[3] } : null;
 }
-export const cargarVinculo = async (): Promise<Vinculo | null> => {
-  try { return JSON.parse((await SecureStore.getItemAsync(LLAVE)) ?? 'null'); } catch { return null; }
-};
-export const guardarVinculo = (v: Vinculo | null) => (noAvisar(), v ? SecureStore.setItemAsync(LLAVE, JSON.stringify(v)) : SecureStore.deleteItemAsync(LLAVE));
 
 class Conexion {
   estado: Estado = 'conectando';
@@ -86,7 +79,14 @@ class Conexion {
       else if (this.estado !== 'rechazado') { this.espera = 800; this.abrir(); }
     });
   }
-  iniciar(v: Vinculo | null) { this.v = v; this.sesiones = []; this.espera = 800; if (v) this.abrir(); else this.soltar(); }
+  /** Pasa a ese PC. No queda nada del anterior: ni sus chats, ni su uso, ni lo que su programa sabía hacer. */
+  iniciar(v: Vinculo | null) {
+    this.soltar();
+    this.v = v; this.pc = ''; this.version = 1; this.uso = {}; this.ajustes = { sinPermisos: 0, apaga: 0 }; this.sesiones = []; this.espera = 800;
+    if (v) this.abrir(); else this.poner('conectando');
+  }
+  /** La sala del PC al que está conectada. */
+  get sala() { return this.v?.s ?? ''; }
   oir(f: (m: Mensaje) => void) { this.oyentes.add(f); return () => { this.oyentes.delete(f); }; }
   alCambiar = (f: () => void) => { this.cambios.add(f); return () => { this.cambios.delete(f); }; };
   enviar(o: object) {

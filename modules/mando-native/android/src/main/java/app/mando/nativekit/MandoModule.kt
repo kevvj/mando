@@ -30,7 +30,7 @@ class MandoModule : Module() {
     val i = tocada ?: appContext.currentActivity?.intent
     tocada = null
     if (i == null || !i.hasExtra("mandoChat")) return null
-    val r = mapOf("id" to (i.getStringExtra("mandoChat") ?: ""), "titulo" to (i.getStringExtra("mandoTitulo") ?: ""), "ruta" to (i.getStringExtra("mandoRuta") ?: ""))
+    val r = mapOf("id" to (i.getStringExtra("mandoChat") ?: ""), "titulo" to (i.getStringExtra("mandoTitulo") ?: ""), "ruta" to (i.getStringExtra("mandoRuta") ?: ""), "pc" to (i.getStringExtra("mandoPc") ?: ""))
     i.removeExtra("mandoChat")
     // Abierta desde las apps recientes, Android repite el toque viejo.
     return if (i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) null else r

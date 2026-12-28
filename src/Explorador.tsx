@@ -10,6 +10,8 @@ import { appVersion, avanceFondo } from './update';
 
 export const ESTADO: Record<string, [string, string]> = { busy: ['Trabajando', C.aviso], waiting: ['Te necesita', C.mal], idle: ['Lista', C.ok], shell: ['En segundo plano', C.dim] };
 const cache = new Map<string, Carpeta>();
+/** Las carpetas son del PC elegido. */
+export const olvidarCarpetas = () => cache.clear();
 
 /** Silenciar los avisos o devolverles el sonido. */
 function menuSonido() {
@@ -23,12 +25,14 @@ function menuSonido() {
 
 type Props = {
   ruta: string; sesiones: Sesion[]; listo: boolean; abriendo: boolean;
+  /** Nombre del PC elegido; varios: hay más de uno. */
+  pc: string; varios: boolean; verPcs: () => void;
   ir: (r: string) => void; atras: () => void; verChat: (id: string, titulo: string) => void;
-  abrir: (ruta: string) => void; olvidar: () => void; carga: (si: boolean) => void; halando: (si: boolean) => void;
+  abrir: (ruta: string) => void; carga: (si: boolean) => void; halando: (si: boolean) => void;
 };
 /** Un renglón de la lista. Solo se dibujan los que están cerca de la pantalla. */
 type Renglon = { k: string } & ({ t: 'uso' } | { t: 'hueco' } | { t: 'sec'; s: string } | { t: 'ver'; s: string } | { t: 'sesion'; s: Sesion } | { t: 'carpeta'; s: string } | { t: 'archivo'; s: string });
-export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, olvidar, carga, halando }: Props) {
+export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, abrir, abriendo, pc, varios, verPcs, carga, halando }: Props) {
   const [d, setD] = useState<Carpeta | undefined>(cache.get(ruta));
   const [cargando, setCargando] = useState(false);
   const [archivos, setArchivos] = useState(false);
@@ -85,6 +89,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         <View style={{ flex: 1 }}>
           <Text style={e.titulo} numberOfLines={1}>{nombre}</Text>
           {ruta.includes('/') && <Text style={e.sub} numberOfLines={1}>{ruta}</Text>}
+          {!ruta && varios && <Text onPress={verPcs} accessibilityRole="button" accessibilityLabel={`En ${pc}. Cambiar de PC`} style={[e.sub, { paddingBottom: 4 }]} numberOfLines={1}>{pc} ▾</Text>}
         </View>
         {!ruta && <Muneco alto={36} estado={listo ? ['waiting', 'busy', 'shell'].find((x) => sesiones.some((s) => s.estado === x)) ?? 'idle' : ''} />}
         {!ruta && <Pressable onPress={() => setMenu(true)} hitSlop={12} accessibilityLabel="Opciones" style={e.ic}><Icono n="puntos" /></Pressable>}
@@ -105,7 +110,7 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         cerrarPestana(de.id),
       ]} />}
       {nombrar && <Pedir titulo="Nombre de la pestaña" valor={nombrar.titulo} onClose={() => setNombrar(null)} onOk={(s) => { con.enviar({ t: 'nombre', id: nombrar.id, s }); }} />}
-      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: `PC: ${con.pc || 'sin conexión'} · Mando v${appVersion}`, onPress: () => {} }, ...(listo && con.version >= 5 ? [{ label: con.ajustes.sinPermisos ? 'Administrador · sin pedir permisos' : 'Administrador', onPress: abrirAdmin }] : []), ...menuSonido(), { label: 'Desvincular este PC', peligro: true, onPress: olvidar }]} />}
+      {menu && <Menu onClose={() => setMenu(false)} items={[{ label: varios ? `Mis PC · ${pc}` : 'Mis PC', onPress: verPcs }, ...(listo && con.version >= 5 ? [{ label: con.ajustes.sinPermisos ? 'Administrador · sin pedir permisos' : 'Administrador', onPress: abrirAdmin }] : []), ...menuSonido(), { label: `Mando v${appVersion}`, onPress: () => {} }]} />}
     </View>
   );
 }

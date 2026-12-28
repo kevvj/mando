@@ -18,7 +18,7 @@ export async function avisarAlTerminar(v: { r: string; s: string; k: string }, a
 /** El chat que está en pantalla (o ninguno): de ese no se avisa, y su aviso se quita. */
 export const viendoChat = (id: string) => { try { Mando?.viendo?.(id); } catch {} };
 /** Llama a f con el chat (o la carpeta, si ya se cerró) de la notificación que se toque, también la que abrió la app. */
-export function alTocarAviso(f: (d: { id: string; titulo: string; ruta: string }) => void) {
+export function alTocarAviso(f: (d: { id: string; titulo: string; ruta: string; pc?: string }) => void) {
   if (!Mando?.destino) return () => {};
   const mirar = () => { try { const d = Mando?.destino?.(); if (d) f(d); } catch {} };
   mirar();

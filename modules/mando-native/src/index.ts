@@ -20,7 +20,7 @@ type Native = {
   dejar?(): void;
   callados?(): boolean;
   callar?(si: boolean): void;
-  destino?(): { id: string; titulo: string; ruta: string } | null;
+  destino?(): { id: string; titulo: string; ruta: string; pc?: string } | null;
   addListener(evento: 'tocada', f: () => void): { remove(): void };
   installError(): string | null;
 };

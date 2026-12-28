@@ -1,11 +1,16 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
-import { useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { leerQR, type Vinculo } from './conexion';
+import { useEffect, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { leerQR } from './conexion';
+import type { Vinculo } from './pcs';
 import { Btn, C, Logo } from './ui';
 
-export default function Vincular({ onListo }: { onListo: (v: Vinculo) => void }) {
+/** onCancelar: cuando ya hay otro PC al que volver. */
+export default function Vincular({ onListo, onCancelar, titulo = 'Conecta tu PC' }: { onListo: (v: Vinculo) => void; onCancelar?: () => void; titulo?: string }) {
+  const cancelar = useRef(onCancelar);
+  cancelar.current = onCancelar;
+  useEffect(() => { const s = BackHandler.addEventListener('hardwareBackPress', () => { if (!cancelar.current) return false; cancelar.current(); return true; }); return () => s.remove(); }, []);
   const [permiso, pedir] = useCameraPermissions();
   const [camara, setCamara] = useState(false);
   const [msg, setMsg] = useState('');
@@ -28,11 +33,12 @@ export default function Vincular({ onListo }: { onListo: (v: Vinculo) => void })
           <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={(r) => probar(r.data)} />
         </View>
       ) : <Logo size={88} />}
-      <Text style={e.titulo}>Conecta tu PC</Text>
-      <Text style={e.texto}>En una consola del PC escribe <Text style={e.cod}>mando qr</Text> y escanea el código.</Text>
+      <Text style={e.titulo}>{titulo}</Text>
+      <Text style={e.texto}>En una consola de ese PC escribe <Text style={e.cod}>mando qr</Text> y escanea el código.</Text>
       {!!msg && <Text style={[e.texto, { color: C.aviso }]}>{msg}</Text>}
       {!camara && <Btn primary label="Escanear código" onPress={escanear} style={{ alignSelf: 'stretch' }} />}
       <Btn label="Pegar código" onPress={async () => probar(await Clipboard.getStringAsync())} style={{ alignSelf: 'stretch' }} />
+      {onCancelar && <Btn label="Cancelar" onPress={onCancelar} style={{ alignSelf: 'stretch' }} />}
     </View>
   );
 }
