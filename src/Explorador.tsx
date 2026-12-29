@@ -93,7 +93,8 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
     }
   };
 
-  const ultima = d?.ultima, apagado = !listo || abriendo ? { opacity: 0.4 } : undefined;
+  // En la carpeta principal, solo el botón de siempre.
+  const ultima = ruta ? d?.ultima : undefined, apagado = !listo || abriendo ? { opacity: 0.4 } : undefined;
   const toca = (u?: Carpeta['ultima']) => { if (!abriendo && listo) abrir(ruta, u); };
   const nombre = ruta ? ruta.split('/').pop()! : 'Proyectos';
 
