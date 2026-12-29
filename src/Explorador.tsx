@@ -23,12 +23,21 @@ function menuSonido() {
   } }];
 }
 
+/** Cuándo fue: «14:05» si es de hoy, «ayer» o «3 dic». */
+function cuando(ms: number) {
+  const d = new Date(ms), hoy = new Date(), ayer = new Date();
+  ayer.setDate(hoy.getDate() - 1);
+  if (d.toDateString() === hoy.toDateString()) return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (d.toDateString() === ayer.toDateString()) return 'ayer';
+  return `${d.getDate()} ${['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][d.getMonth()]}`;
+}
+
 type Props = {
   ruta: string; sesiones: Sesion[]; listo: boolean; abriendo: boolean;
   /** Nombre del PC elegido; varios: hay más de uno. */
   pc: string; varios: boolean; verPcs: () => void;
   ir: (r: string) => void; atras: () => void; verChat: (id: string, titulo: string) => void;
-  abrir: (ruta: string) => void; carga: (si: boolean) => void; halando: (si: boolean) => void;
+  abrir: (ruta: string, ultima?: Carpeta['ultima']) => void; carga: (si: boolean) => void; halando: (si: boolean) => void;
 };
 /** Un renglón de la lista. Solo se dibujan los que están cerca de la pantalla. */
 type Renglon = { k: string } & ({ t: 'uso' } | { t: 'hueco' } | { t: 'sec'; s: string } | { t: 'ver'; s: string } | { t: 'sesion'; s: Sesion } | { t: 'carpeta'; s: string } | { t: 'archivo'; s: string });
@@ -46,6 +55,10 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
     if (m.t === 'error') { setCargando(false); contestar(false); }
   }), [ruta]);
   useEffect(() => { if (listo) pedir(); else setCargando(false); }, [listo, pedir]);
+
+  // Al abrir o cerrar un chat cambia cuál es la última que se puede continuar.
+  const abiertas = sesiones.map((s) => s.sid).sort().join(), antes = useRef(abiertas);
+  useEffect(() => { if (antes.current !== abiertas) { antes.current = abiertas; if (listo) pedir(); } }, [abiertas]);
 
   useEffect(() => { carga(cargando); return () => carga(false); }, [cargando]);
   // Recargar al halar: pide la carpeta otra vez y espera la respuesta (máx. 8 s).
@@ -80,6 +93,8 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
     }
   };
 
+  const ultima = d?.ultima, apagado = !listo || abriendo ? { opacity: 0.4 } : undefined;
+  const toca = (u?: Carpeta['ultima']) => { if (!abriendo && listo) abrir(ruta, u); };
   const nombre = ruta ? ruta.split('/').pop()! : 'Proyectos';
 
   return (
@@ -103,7 +118,15 @@ export default function Explorador({ ruta, sesiones, listo, ir, atras, verChat, 
         )}
       </Halar>
       <View style={e.pie}>
-        <Btn primary label={abriendo ? 'Abriendo…' : ruta ? `Nueva conversación en ${nombre}` : 'Nueva conversación'} onPress={() => { if (!abriendo && listo) abrir(ruta); }} style={!listo || abriendo ? { opacity: 0.4 } : undefined} />
+        {ultima ? (
+          <>
+            <Text style={[e.sub, { marginTop: 0, marginBottom: 10 }]} numberOfLines={1}>Última ({cuando(ultima.fecha)}): {ultima.titulo}</Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Btn label="Nueva" onPress={() => toca()} style={{ flex: 1, ...apagado }} />
+              <Btn primary label={abriendo ? 'Abriendo…' : 'Continuar'} onPress={() => toca(ultima)} style={{ flex: 1, ...apagado }} />
+            </View>
+          </>
+        ) : <Btn primary label={abriendo ? 'Abriendo…' : ruta ? `Nueva conversación en ${nombre}` : 'Nueva conversación'} onPress={() => toca()} style={apagado} />}
       </View>
       {de && <Menu onClose={() => setDe(null)} items={[
         ...(con.version >= 2 ? [{ label: 'Cambiar nombre', onPress: () => setNombrar(de) }] : []),

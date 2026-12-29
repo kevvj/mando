@@ -10,7 +10,7 @@ const { canal, deHex } = require('../comun/cifrado') as {
 };
 
 export type Sesion = { id: string; sid: string; ruta: string; estado: string; titulo: string; enPc: boolean; creada: number };
-export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[] };
+export type Carpeta = { ruta: string; carpetas: string[]; archivos: string[]; /** La última conversación que no está abierta, para continuarla. */ ultima?: { sid: string; titulo: string; fecha: number } };
 /** Límites del plan de Claude: porcentaje usado y cuándo se reinicia (segundos). */
 export type Limite = { used_percentage: number; resets_at?: number };
 export type Uso = { cinco?: Limite; semana?: Limite };

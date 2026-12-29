@@ -8,7 +8,7 @@ import { alTocarAviso } from './avisos';
 import Boot from './Boot';
 import Chat from './Chat';
 import Credenciales from './Credenciales';
-import { con } from './conexion';
+import { con, type Carpeta } from './conexion';
 import Explorador, { olvidarCarpetas } from './Explorador';
 import { enCamino } from './envios';
 import MisPc from './MisPc';
@@ -203,9 +203,10 @@ function Principal({ actualizar }: { actualizar: () => void }) {
   }, []);
   useEffect(() => { revisar(); }, [chat, ruta]);
 
-  const abrir = (r: string) => {
-    nuevo.current = { n: ++pedido, titulo: 'Conversación nueva' };
-    if (con.enviar({ t: 'abrir', n: pedido, ruta: r })) setAbriendo(true);
+  /** Sin ultima es una conversación nueva. */
+  const abrir = (r: string, ultima?: Carpeta['ultima']) => {
+    nuevo.current = { n: ++pedido, titulo: ultima?.titulo ?? 'Conversación nueva' };
+    if (con.enviar({ t: 'abrir', n: pedido, ruta: r, sid: ultima?.sid })) setAbriendo(true);
     else ToastAndroid.show('Sin conexión con el PC', ToastAndroid.SHORT);
   };
 

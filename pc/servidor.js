@@ -54,10 +54,13 @@ const OCULTAS = new Set(['node_modules', '.git', 'graphify-out', '__pycache__', 
 
 async function listar(rel) {
   const ruta = rutaSegura(rel);
-  const items = await fs.promises.readdir(ruta, { withFileTypes: true });
+  const [items, ultima] = await Promise.all([
+    fs.promises.readdir(ruta, { withFileTypes: true }),
+    claude.activas().then((act) => claude.ultima(ruta, new Set([...act.values()].map((a) => a.sid).concat(resumenSesiones(act).map((s) => s.sid))))).catch(() => undefined),
+  ]);
   const orden = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
   return {
-    ruta: relativa(ruta),
+    ruta: relativa(ruta), ultima,
     carpetas: items.filter((i) => i.isDirectory() && !OCULTAS.has(i.name)).map((i) => i.name).sort(orden),
     archivos: items.filter((i) => i.isFile()).map((i) => i.name).sort(orden).slice(0, 300),
   };

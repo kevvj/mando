@@ -225,4 +225,27 @@ const sinAnsi = (s) => s.replace(/\x1b\[[\d;?]*C/g, ' ').replace(/\x1b(\[[^@-~]*
   cel.enviar({ t: 'cerrar', id });
   await Promise.all([cel.espera((x) => x.t === 'fin', 'fin'), pc.espera((x) => x.t === 'fin', 'fin en el PC')]);
   console.log('✓ cierre en ambos');
+  // Continuar la última conversación de la carpeta: sale al cerrarla (abierta no), y al abrirla trae lo que se habló.
+  const sid = cel.m.filter((x) => x.t === 'sesiones').flatMap((x) => x.lista).find((s) => s.id === id).sid;
+  const carpeta = async () => { cel.m.length = 0; cel.enviar({ t: 'dir', ruta: '' }); return cel.espera((x) => x.t === 'dir', 'carpeta'); };
+  await new Promise((r) => setTimeout(r, 1000));
+  const { ultima } = await carpeta();
+  assert.equal(ultima?.sid, sid, 'la última no es la que se cerró: ' + JSON.stringify(ultima));
+  assert(ultima.titulo && Date.now() - ultima.fecha < 600e3);
+  cel.enviar({ t: 'abrir', n: 2, ruta: '', sid });
+  const otra = await cel.espera((x) => x.t === 'abierta' && x.n === 2, 'la última abierta');
+  cel.enviar({ t: 'ver', id: otra.id, cols: 46, rows: 40, pocos: true });
+  await cel.espera((x) => x.t === 'hist' && x.id === otra.id && x.m.some((y) => /papaya/i.test(y.s)), 'lo que se habló antes');
+  await hasta(cel, /\? for shortcuts|shift\+tab|❯/, 'consola de la última');
+  await new Promise((r) => setTimeout(r, 3000));
+  cel.enviar({ t: 'texto', id: otra.id, s: 'Sin herramientas: ¿cuál fue la primera multiplicación que te pedí? Responde solo RECUERDO- y su resultado sin separadores.' });
+  const recuerda = () => dichos(/RECUERDO-\s*3702/, 'a');
+  if (!recuerda()) await cel.espera(recuerda, 'que recuerde lo hablado\n' + visto(cel).slice(-1500), 60000);
+  assert.notEqual((await carpeta()).ultima?.sid, sid, 'ofrece continuar una que ya está abierta');
+  cel.enviar({ t: 'cerrar', id: otra.id });
+  await cel.espera((x) => x.t === 'fin' && x.id === otra.id, 'cierre de la última');
+  console.log('✓ continúa la última conversación:', ultima.titulo);
+  // Que la de la prueba no quede como la última del usuario.
+  await new Promise((r) => setTimeout(r, 1500));
+  fs.rmSync(path.join(require('./claude').carpeta(raiz), sid + '.jsonl'), { force: true });
 })().then(() => { for (const h of hijos) { h.removeAllListeners('exit'); h.kill(); } process.exit(0); }, fallo);
