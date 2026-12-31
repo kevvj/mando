@@ -12,6 +12,7 @@ import { con, type Sesion } from './conexion';
 import html from './consola/html';
 import { ESTADO } from './Explorador';
 import Muneco from './Muneco';
+import Camara from './Camara';
 import { cerrarPestana } from './cerrar';
 import { C, Icono, Menu, Pedir } from './ui';
 import { mandar, type Salida } from './envios';
@@ -42,6 +43,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
   const ponCita = (c: Cita | null) => { if (c) citas.set(id, c); else citas.delete(id); setCita(c); };
   const campo = useRef<ComponentRef<typeof TextInput>>(null);
   const [previa, setPrevia] = useState<File[] | null>(null);
+  const [camara, setCamara] = useState(false);
   const [nombrar, setNombrar] = useState(false);
   const [completa, setCompleta] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -212,9 +214,13 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
     onPanResponderRelease: () => { pulsado.current = false; soltar(true); },
     onPanResponderTerminate: () => { pulsado.current = false; soltar(false); },
   })).current;
+  const sePuede = () => {
+    if (listo && con.version >= 2) return true;
+    aviso(listo ? 'Reinicia Mando en el PC para poder enviar archivos' : 'Sin conexión con el PC');
+    return false;
+  };
   const adjuntar = async () => {
-    if (!listo) return aviso('Sin conexión con el PC');
-    if (con.version < 2) return aviso('Reinicia Mando en el PC para poder enviar archivos');
+    if (!sePuede()) return;
     try {
       const l = await elegir();
       if (l.length) setPrevia(l);
@@ -277,6 +283,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
       )}
       <View style={e.pie}>
         <Pressable onPress={adjuntar} accessibilityLabel="Adjuntar archivos" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="clip" color={C.dim} /></Pressable>
+        {!grabando && <Pressable onPress={() => { if (sePuede()) setCamara(true); }} accessibilityLabel="Tomar una foto" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="camara" color={C.dim} /></Pressable>}
         {grabando ? (
           <View style={[e.campo, e.grab]}>
             <View style={e.punto} />
@@ -298,6 +305,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         )}
       </View>
       </>}
+      {camara && <Camara onCerrar={() => setCamara(false)} onFoto={(f) => { setCamara(false); setPrevia([f]); }} />}
       {previa && <VistaPrevia archivos={previa} texto={txt} onCerrar={(s) => { setPrevia(null); setTxt(s); }} onEnviar={mandarTodo} />}
       {menu && <Menu onClose={() => setMenu(false)} items={[
         ...(sesion?.enPc ? [] : [{ label: 'Abrir pestaña en el PC', onPress: () => { con.enviar({ t: 'pc', id }); } }]),

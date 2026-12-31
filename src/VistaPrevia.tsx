@@ -16,7 +16,7 @@ const raiz = () => new Directory(Paths.cache, 'vista');
 let sig = 0;
 
 /** Una carpeta por vez: lo de la anterior puede estar subiendo todavía. Lo de hace más de un día se borra. */
-function carpetaNueva() {
+export function carpetaNueva() {
   const r = raiz();
   if (!r.exists) r.create({ intermediates: true, idempotent: true });
   for (const d of r.list()) if (Date.now() - Number(d.name) > 24 * 3600_000) try { d.delete(); } catch {}

@@ -655,11 +655,32 @@ caja.addEventListener('touchend', (e) => {
   };
   anima = requestAnimationFrame(paso);
 });
-// Tocar un enlace lo abre en el celular (si no fue para desplazarse).
+// Mantener pulsado un enlace lo copia.
+let enlace = null;
+const dejarEnlace = () => { clearTimeout(enlace?.r); if (enlace && !enlace.ya) enlace = null; };
+const copiarEnlace = () => {
+  if (!enlace || enlace.ya) return;
+  clearTimeout(enlace.r); enlace.ya = true;
+  soltarDesliz(false); getSelection().removeAllRanges();
+  manda({ t: 'copiado', s: enlace.url });
+};
+document.addEventListener('touchstart', (e) => {
+  dejarEnlace(); enlace = null;
+  const a = e.touches.length === 1 && e.target.closest?.('a[href]');
+  if (!a) return;
+  enlace = { url: a.getAttribute('href'), x: e.touches[0].clientX, y: e.touches[0].clientY, r: setTimeout(copiarEnlace, 500) };
+  // Si lo vivo se repinta, el que se tocó ya no está en la página y su touchend no sube hasta aquí.
+  e.target.addEventListener('touchend', dejarEnlace, { once: true });
+}, { passive: true });
+document.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (enlace && Math.hypot(t.clientX - enlace.x, t.clientY - enlace.y) > 10) dejarEnlace(); }, { passive: true });
+document.addEventListener('touchend', dejarEnlace);
+document.addEventListener('contextmenu', (e) => { if (e.target.closest?.('a[href]')) { e.preventDefault(); copiarEnlace(); } });
+// Tocar un enlace lo abre en el celular (si no fue para desplazarse ni para copiarlo).
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('a[href]');
   if (!a) return;
   e.preventDefault();
+  if (enlace?.ya) return;
   if (Math.abs(y - y0) < 10 && getSelection().isCollapsed) manda({ t: 'abrir', url: a.href });
 });
 window.soltarSeleccion = () => getSelection().removeAllRanges();
