@@ -2,7 +2,7 @@
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Linking, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, FlatList, Keyboard, Linking, PanResponder, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Mando } from '../modules/mando-native/src';
 import { carpetaNueva } from './archivos';
 import Galeria, { LADO, Mini } from './Galeria';
@@ -30,7 +30,8 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
   const ocupada = useRef(false);
   const t0 = useRef(0);
   const vivo = useRef(true);
-  const baja = useWindowDimensions().height < 480;
+  const alto = useWindowDimensions().height;
+  const baja = alto < 480;
 
   const salir = useRef(() => {});
   salir.current = () => { if (elegidos.length) setElegidos([]); else onCerrar(); };
@@ -112,9 +113,24 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
     if (vivo.current) setToma(false);
   };
   const marcar = (m: Medio) => setElegidos((l) => (l.some((x) => x.uri === m.uri) ? l.filter((x) => x.uri !== m.uri) : [...l, m]));
-  const [galeria, setGaleria] = useState(false);
 
   const quieta = toma || graba;
+  // La galería completa sube con el dedo, desde cualquier parte de la cámara.
+  const [galeria, setGaleria] = useState(false);
+  const y = useRef(new Animated.Value(alto)).current;
+  const llevar = (abrir: boolean) => Animated.timing(y, { toValue: abrir ? 0 : alto, duration: 200, useNativeDriver: true }).start(({ finished }) => { if (finished && !abrir && vivo.current) setGaleria(false); });
+  const abrirGaleria = () => { y.setValue(alto); setGaleria(true); llevar(true); };
+  const ahora = useRef({ alto, llevar, puede: false });
+  ahora.current = { alto, llevar, puede: !quieta && hayGaleria() };
+  const subir = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => ahora.current.puede && g.numberActiveTouches === 1 && g.dy < -10 && -g.dy > Math.abs(g.dx) * 1.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => { y.setValue(ahora.current.alto); setGaleria(true); },
+    onPanResponderMove: (_, g) => y.setValue(Math.max(0, ahora.current.alto + Math.min(0, g.dy))),
+    onPanResponderRelease: (_, g) => ahora.current.llevar(g.dy < -90 || g.vy < -0.5),
+    onPanResponderTerminate: () => ahora.current.llevar(false),
+  })).current;
+
   return (
     <View style={e.todo} accessibilityViewIsModal>
       <View style={e.arriba}>
@@ -122,19 +138,20 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
         {graba && <View style={e.tiempo}><Text style={e.num}>{reloj(seg)}</Text></View>}
         {permiso?.granted && atras ? <Pressable onPress={() => setFlash(!flash)} accessibilityLabel={flash ? 'Quitar la luz' : 'Poner la luz'} style={e.ic}><Icono n="rayo" size={26} color={flash ? C.aviso : C.dim} /></Pressable> : <View style={e.ic} />}
       </View>
-      {permiso?.granted ? <>
+      {permiso?.granted ? <View style={{ flex: 1 }} {...subir.panHandlers}>
         {/* Foto de 8 MP y video de 720p: se ve bien un texto y no tarda en subir. */}
         <CameraView
           ref={cam} style={{ flex: 1 }} facing={atras ? 'back' : 'front'} mode={video ? 'video' : 'picture'} ratio={video ? '16:9' : '4:3'} pictureSize={video ? '1280x720' : '3264x2448'}
           flash={flash && atras && !video ? 'on' : 'off'} enableTorch={flash && atras && video && lista} mute={!micro?.granted} videoQuality="720p" videoBitrate={2_000_000}
           onCameraReady={() => setLista(true)} onMountError={() => aviso('No se pudo abrir la cámara')}
         />
+        {hayGaleria() && !baja && <Pressable onPress={abrirGaleria} disabled={quieta} accessibilityLabel="Abrir la galería completa" style={[e.sube, quieta && { opacity: 0.3 }]}><Icono n="arriba" size={22} color={C.dim} /></Pressable>}
         {hayGaleria() && !baja && (
           <View style={[e.tira, quieta && { opacity: 0.3 }]} pointerEvents={quieta ? 'none' : 'auto'}>
             {medios ? (
               <FlatList
                 horizontal data={medios} keyExtractor={(m) => m.uri} extraData={elegidos} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingHorizontal: 8 }} initialNumToRender={8} windowSize={5}
-                ListHeaderComponent={<Pressable onPress={() => setGaleria(true)} accessibilityLabel="Ver toda la galería" style={[e.mini, e.centro]}><Icono n="carpeta" size={26} /></Pressable>}
+                ListHeaderComponent={<Pressable onPress={abrirGaleria} accessibilityLabel="Ver toda la galería" style={[e.mini, e.centro]}><Icono n="carpeta" size={26} /></Pressable>}
                 renderItem={({ item: m }) => <Mini m={m} orden={elegidos.findIndex((x) => x.uri === m.uri) + 1} onPress={() => (elegidos.length ? marcar(m) : usar([m]))} onLongPress={() => marcar(m)} />}
               />
             ) : <Pressable onPress={mostrar} style={[e.centro, { flex: 1 }]}><Text style={e.modo}>Mostrar mis fotos aquí</Text></Pressable>}
@@ -153,13 +170,13 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
             <Pressable onPress={() => setVideo(false)} disabled={quieta || !video} accessibilityRole="button" accessibilityState={{ selected: !video }} style={[e.pest, !video && e.activa]}><Text style={[e.modo, !video && e.modoSi]}>Foto</Text></Pressable>
           </>}
         </View>
-      </> : permiso && (
+      </View> : permiso && (
         <View style={e.sin}>
           <Text style={e.texto}>Mando necesita permiso para usar la cámara.</Text>
           <Btn primary label={permiso.canAskAgain ? 'Dar permiso' : 'Abrir Ajustes'} onPress={() => { if (permiso.canAskAgain) pedir(); else { onCerrar(); Linking.openSettings(); } }} />
         </View>
       )}
-      {galeria && <Galeria onCerrar={() => setGaleria(false)} onArchivos={onArchivos} />}
+      {galeria && <Galeria y={y} eleccion={[elegidos, setElegidos]} onCerrar={() => llevar(false)} onArchivos={onArchivos} />}
     </View>
   );
 }
@@ -168,7 +185,8 @@ const e = StyleSheet.create({
   arriba: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
   tiempo: { backgroundColor: '#B91C1C', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 4 },
   num: { color: '#fff', fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  tira: { height: LADO, marginTop: 8 },
+  sube: { height: 28, alignItems: 'center', justifyContent: 'center' },
+  tira: { height: LADO },
   mini: { width: LADO, height: LADO, borderRadius: 6, overflow: 'hidden', backgroundColor: C.panel2 },
   centro: { alignItems: 'center', justifyContent: 'center' },
   abajo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingTop: 12, paddingBottom: 6 },

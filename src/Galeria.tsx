@@ -1,7 +1,7 @@
-// Las fotos y videos del celular en cuadrícula, dentro de Mando. Un toque elige una; mantener pulsado elige varias.
+// Las fotos y videos del celular en cuadrícula, dentro de Mando. Un toque elige una; «Seleccionar» o mantener pulsado elige varias.
 import type { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Keyboard, Linking, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Animated, AppState, BackHandler, FlatList, Image, Keyboard, Linking, PanResponder, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { elegir } from './archivos';
 import { copiar, miniatura, pedirGaleria, puedeGaleria, reloj, ultimos, type Medio } from './galeria-datos';
 import { Btn, C, Icono } from './ui';
@@ -21,9 +21,15 @@ export function Mini({ m, orden, lado = LADO, onPress, onLongPress }: { m: Medio
   );
 }
 
-export default function Galeria({ onArchivos, onCerrar }: { onArchivos: (l: File[]) => void; onCerrar: () => void }) {
+type Eleccion = [Medio[], (f: (l: Medio[]) => Medio[]) => void];
+/** y: cuánto está bajada; quien la pone la sube con el dedo y aquí se baja desde la barra de arriba. eleccion: la misma de la tira de la cámara. */
+export default function Galeria({ onArchivos, onCerrar, y, eleccion }: { onArchivos: (l: File[]) => void; onCerrar: () => void; y?: Animated.Value; eleccion?: Eleccion }) {
   const [medios, setMedios] = useState<Medio[] | null | undefined>(undefined); // undefined: cargando; null: sin permiso
-  const [elegidos, setElegidos] = useState<Medio[]>([]);
+  const propia = useState<Medio[]>([]);
+  const [elegidos, setElegidos] = eleccion ?? propia;
+  const [varias, setVarias] = useState(false);
+  const eligiendo = varias || elegidos.length > 0;
+  const soltar = () => { setVarias(false); setElegidos(() => []); };
   const [copia, setCopia] = useState(false);
   const ocupada = useRef(false);
   const vivo = useRef(true);
@@ -32,7 +38,7 @@ export default function Galeria({ onArchivos, onCerrar }: { onArchivos: (l: File
   const lado = (ancho - 2 * (cols - 1)) / cols;
 
   const atras = useRef(() => {});
-  atras.current = () => { if (elegidos.length) setElegidos([]); else onCerrar(); };
+  atras.current = () => { if (eligiendo) soltar(); else onCerrar(); };
   const cargar = async () => {
     try { const l = await puedeGaleria() ? await ultimos(1500) : null; if (vivo.current) setMedios(l); } catch { if (vivo.current) setMedios([]); }
   };
@@ -46,6 +52,17 @@ export default function Galeria({ onArchivos, onCerrar }: { onArchivos: (l: File
     return () => { vivo.current = false; b.remove(); a.remove(); };
   }, []);
 
+  const cerrar = useRef(onCerrar);
+  cerrar.current = onCerrar;
+  const volver = () => { if (y) Animated.timing(y, { toValue: 0, duration: 160, useNativeDriver: true }).start(); };
+  const bajar = useRef(PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => !!y && g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderMove: (_, g) => y?.setValue(Math.max(0, g.dy)),
+    onPanResponderRelease: (_, g) => { if (g.dy > 110 || g.vy > 0.5) cerrar.current(); else volver(); },
+    onPanResponderTerminate: volver,
+  })).current;
+
   const entregar = async (sacar: () => Promise<File[]>, error?: string) => {
     if (ocupada.current) return;
     ocupada.current = true; setCopia(true);
@@ -57,16 +74,20 @@ export default function Galeria({ onArchivos, onCerrar }: { onArchivos: (l: File
   const marcar = (m: Medio) => setElegidos((l) => (l.some((x) => x.uri === m.uri) ? l.filter((x) => x.uri !== m.uri) : [...l, m]));
 
   return (
-    <View style={e.todo} accessibilityViewIsModal>
+    <Animated.View style={[e.todo, y && { transform: [{ translateY: y }] }]} accessibilityViewIsModal>
+      <View {...bajar.panHandlers}>
+      {y && <View style={e.asa} />}
       <View style={e.arriba}>
         <Pressable onPress={onCerrar} accessibilityLabel="Cerrar la galería" style={e.ic}><Icono n="cerrar" size={26} /></Pressable>
-        <Text style={e.titulo}>Galería</Text>
+        <Text style={e.titulo} numberOfLines={1}>{elegidos.length ? `${elegidos.length} ${elegidos.length > 1 ? 'elegidas' : 'elegida'}` : varias ? 'Toca las que quieras' : 'Galería'}</Text>
+        {!!medios?.length && <Pressable onPress={() => (eligiendo ? soltar() : setVarias(true))} accessibilityRole="button" style={e.sel}><Text style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>{eligiendo ? 'Cancelar' : 'Seleccionar'}</Text></Pressable>}
         <Pressable onPress={() => entregar(elegir)} accessibilityLabel="Elegir otro tipo de archivo" style={e.ic}><Icono n="carpeta" size={24} color={C.dim} /></Pressable>
+      </View>
       </View>
       {medios?.length ? (
         <FlatList
           key={cols} data={medios} numColumns={cols} keyExtractor={(m) => m.uri} extraData={elegidos} columnWrapperStyle={{ gap: 2 }} contentContainerStyle={{ gap: 2 }} initialNumToRender={8} windowSize={5}
-          renderItem={({ item: m }) => <Mini m={m} lado={lado} orden={elegidos.findIndex((x) => x.uri === m.uri) + 1} onPress={() => (elegidos.length ? marcar(m) : usar([m]))} onLongPress={() => marcar(m)} />}
+          renderItem={({ item: m }) => <Mini m={m} lado={lado} orden={elegidos.findIndex((x) => x.uri === m.uri) + 1} onPress={() => (eligiendo ? marcar(m) : usar([m]))} onLongPress={() => marcar(m)} />}
         />
       ) : (
         <View style={e.sin}>
@@ -76,12 +97,14 @@ export default function Galeria({ onArchivos, onCerrar }: { onArchivos: (l: File
       )}
       {elegidos.length > 0 && <View style={{ padding: 10 }}><Btn primary label={`Seguir con ${elegidos.length}`} onPress={() => usar(elegidos)} /></View>}
       {copia && <View style={e.copia}><ActivityIndicator size="large" color={C.text} /></View>}
-    </View>
+    </Animated.View>
   );
 }
 const e = StyleSheet.create({
   todo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg, zIndex: 30 },
   arriba: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
+  asa: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.dim, marginTop: 8 },
+  sel: { height: 52, justifyContent: 'center', paddingHorizontal: 10 },
   titulo: { flex: 1, color: C.text, fontSize: 18, fontWeight: '600' },
   ic: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
   mini: { borderRadius: 4, overflow: 'hidden', backgroundColor: C.panel2 },
