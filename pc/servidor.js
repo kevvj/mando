@@ -73,6 +73,7 @@ fs.mkdirSync(ARCHIVOS, { recursive: true });
 // Ajustes de los chats de Mando: leer esos archivos sin pedir permiso (--add-dir pregunta si se confía en la carpeta) y anotar el uso.
 const PERMISOS = path.join(cfg.DIR, 'permisos.json');
 fs.writeFileSync(PERMISOS, JSON.stringify({
+  disableAgentView: true, // con la caja vacía, ← pasaba el chat a la vista de agentes y lo que llegaba del celular no le entraba
   permissions: { allow: [...[ARCHIVOS, enviados.CARPETA].map((d) => `Read(//${d.replace(/^([A-Za-z]):/, (t, l) => l.toLowerCase()).replace(/\\/g, '/')}/**)`), `Bash(${enviados.ORDEN}:*)`, `Bash(${cred.ORDEN}:*)`] },
   statusLine: { type: 'command', command: `node "${path.join(__dirname, 'uso.js').replace(/\\/g, '/')}"` },
   hooks: Object.fromEntries([['PermissionRequest', 'permiso.js'], ['SessionStart', 'instrucciones.js']].map(([cuando, f]) =>

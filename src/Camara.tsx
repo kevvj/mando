@@ -2,32 +2,17 @@
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, BackHandler, FlatList, Image, Keyboard, Linking, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, FlatList, Keyboard, Linking, Pressable, StyleSheet, Text, ToastAndroid, useWindowDimensions, View } from 'react-native';
 import { Mando } from '../modules/mando-native/src';
-import { elegir } from './archivos';
-import { hayGaleria, miniatura, pedirGaleria, puedeGaleria, ultimos, type Medio } from './galeria';
+import { carpetaNueva } from './archivos';
+import Galeria, { LADO, Mini } from './Galeria';
+import { copiar, hayGaleria, MAX, pedirGaleria, puedeGaleria, reloj, ultimos, type Medio } from './galeria-datos';
 import { Btn, C, Icono } from './ui';
-import { carpetaNueva } from './VistaPrevia';
 
 const dos = (n: number) => String(n).padStart(2, '0');
 const nombre = (que: string, ext: string, d = new Date()) => `${que}-${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}-${dos(d.getHours())}${dos(d.getMinutes())}${dos(d.getSeconds())}.${ext}`;
-const reloj = (s: number) => `${Math.floor(s / 60)}:${dos(Math.floor(s) % 60)}`;
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.SHORT);
-const MAX = 50 * 1024 * 1024; // lo mismo que deja subir archivos.ts
-const LADO = 66;
 let pidioGaleria = false; // la pregunta de Android sale sola una vez; después, al tocar «Mostrar mis fotos»
-
-function Mini({ m, orden, onPress, onLongPress }: { m: Medio; orden: number; onPress: () => void; onLongPress: () => void }) {
-  const [uri, setUri] = useState('');
-  useEffect(() => { let vivo = true; miniatura(m).then((u) => { if (vivo) setUri(u); }, () => {}); return () => { vivo = false; }; }, [m.clave]);
-  return (
-    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityLabel={`${m.video ? 'Video' : 'Foto'} de la galería${orden ? ', elegida' : ''}`} style={({ pressed }) => [e.mini, pressed && { opacity: 0.6 }]}>
-      {!!uri && <Image source={{ uri }} resizeMethod="resize" style={{ width: LADO, height: LADO }} />}
-      {m.video && <Text style={e.dura}>{reloj(m.ms / 1000)}</Text>}
-      {orden > 0 && <View style={e.elegida}><Text style={e.num}>{orden}</Text></View>}
-    </Pressable>
-  );
-}
 
 export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[]) => void; onCerrar: () => void }) {
   const cam = useRef<CameraView>(null);
@@ -119,27 +104,15 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
     setVideo(true);
   };
 
-  /** Se copian a la app: expo-file-system no abre bien las direcciones de la galería. */
   const usar = async (l: Medio[]) => {
-    const g = l.filter((m) => m.tam <= MAX);
-    if (g.length < l.length) aviso('Lo que pesa más de 50 MB no se puede enviar');
-    if (!g.length || ocupada.current) return;
+    if (ocupada.current) return;
     ocupada.current = true; setToma(true);
-    try {
-      const d = carpetaNueva(), r: File[] = [];
-      for (const m of g) {
-        const n = (Mando?.nombreArchivo?.(m.uri) || `${m.clave}.${m.video ? 'mp4' : 'jpg'}`).replace(/[\\/:*?"<>|%#]/g, '-');
-        const f = new File(d, r.some((x) => x.name === n) ? `${r.length}-${n}` : n);
-        await Mando!.copiarArchivo!(m.uri, f.uri);
-        r.push(f);
-      }
-      if (vivo.current) onArchivos(r);
-    } catch { if (vivo.current) aviso('No se pudo abrir'); }
+    try { const r = await copiar(l); if (r.length && vivo.current) onArchivos(r); } catch { if (vivo.current) aviso('No se pudo abrir'); }
     ocupada.current = false;
     if (vivo.current) setToma(false);
   };
   const marcar = (m: Medio) => setElegidos((l) => (l.some((x) => x.uri === m.uri) ? l.filter((x) => x.uri !== m.uri) : [...l, m]));
-  const todo = async () => { try { const l = await elegir(); if (l.length && vivo.current) onArchivos(l); } catch (x) { aviso((x as Error).message); } };
+  const [galeria, setGaleria] = useState(false);
 
   const quieta = toma || graba;
   return (
@@ -161,7 +134,7 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
             {medios ? (
               <FlatList
                 horizontal data={medios} keyExtractor={(m) => m.uri} extraData={elegidos} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4, paddingHorizontal: 8 }} initialNumToRender={8} windowSize={5}
-                ListHeaderComponent={<Pressable onPress={todo} accessibilityLabel="Ver toda la galería y los archivos" style={[e.mini, e.centro]}><Icono n="carpeta" size={26} /></Pressable>}
+                ListHeaderComponent={<Pressable onPress={() => setGaleria(true)} accessibilityLabel="Ver toda la galería" style={[e.mini, e.centro]}><Icono n="carpeta" size={26} /></Pressable>}
                 renderItem={({ item: m }) => <Mini m={m} orden={elegidos.findIndex((x) => x.uri === m.uri) + 1} onPress={() => (elegidos.length ? marcar(m) : usar([m]))} onLongPress={() => marcar(m)} />}
               />
             ) : <Pressable onPress={mostrar} style={[e.centro, { flex: 1 }]}><Text style={e.modo}>Mostrar mis fotos aquí</Text></Pressable>}
@@ -186,6 +159,7 @@ export default function Camara({ onArchivos, onCerrar }: { onArchivos: (l: File[
           <Btn primary label={permiso.canAskAgain ? 'Dar permiso' : 'Abrir Ajustes'} onPress={() => { if (permiso.canAskAgain) pedir(); else { onCerrar(); Linking.openSettings(); } }} />
         </View>
       )}
+      {galeria && <Galeria onCerrar={() => setGaleria(false)} onArchivos={onArchivos} />}
     </View>
   );
 }
@@ -197,8 +171,6 @@ const e = StyleSheet.create({
   tira: { height: LADO, marginTop: 8 },
   mini: { width: LADO, height: LADO, borderRadius: 6, overflow: 'hidden', backgroundColor: C.panel2 },
   centro: { alignItems: 'center', justifyContent: 'center' },
-  dura: { position: 'absolute', right: 3, bottom: 3, color: '#fff', fontSize: 11, backgroundColor: '#000A', borderRadius: 4, paddingHorizontal: 4 },
-  elegida: { ...StyleSheet.absoluteFill, backgroundColor: '#0009', borderWidth: 3, borderColor: C.claude, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   abajo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', paddingTop: 12, paddingBottom: 6 },
   ic: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center' },
   aro: { width: 74, height: 74, borderRadius: 37, borderWidth: 4, borderColor: C.text, alignItems: 'center', justifyContent: 'center' },

@@ -1,29 +1,21 @@
 // Antes de mandar archivos, como en WhatsApp: se ven, las fotos se recortan, giran, pintan y llevan texto, y los videos se recortan.
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Keyboard, Pressable, StyleSheet, TextInput, ToastAndroid, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Mando } from '../modules/mando-native/src';
-import { elegir, nombreDe } from './archivos';
+import { carpetaNueva, elegir, nombreDe } from './archivos';
 import type { Salida } from './envios';
+import Galeria from './Galeria';
+import { hayGaleria } from './galeria-datos';
 import { C, Icono } from './ui';
 import html from './vista/html';
 
 type Item = { k: number; f: File; nombre: string; com: string; copia?: File };
 type Hecho = { k: number; mini?: string; ext?: string; video?: { de: number; a: number; callado: boolean } };
 const aviso = (s: string) => ToastAndroid.show(s, ToastAndroid.SHORT);
-const raiz = () => new Directory(Paths.cache, 'vista');
 let sig = 0;
 
-/** Una carpeta por vez: lo de la anterior puede estar subiendo todavía. Lo de hace más de un día se borra. */
-export function carpetaNueva() {
-  const r = raiz();
-  if (!r.exists) r.create({ intermediates: true, idempotent: true });
-  for (const d of r.list()) if (Date.now() - Number(d.name) > 24 * 3600_000) try { d.delete(); } catch {}
-  const d = new Directory(r, String(Date.now()));
-  d.create({ intermediates: true, idempotent: true });
-  return d;
-}
 const clase = (f: File, nombre: string) => {
   const t = f.type || '';
   if (t.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i.test(nombre)) return 'imagen';
@@ -62,7 +54,9 @@ export default function VistaPrevia({ archivos, texto, onCerrar, onEnviar }: { a
       } catch { pasar({ t: 'uri', k: x.k }); }
     }
   };
-  const mas = async () => { try { const l = await elegir(); if (l.length && vivo.current) await poner(l.map((f) => ({ f }))); } catch (x) { aviso((x as Error).message); } };
+  const [galeria, setGaleria] = useState(false);
+  const agregar = (l: File[]) => { setGaleria(false); poner(l.map((f) => ({ f }))); };
+  const mas = async () => { if (hayGaleria()) return setGaleria(true); try { const l = await elegir(); if (l.length && vivo.current) await poner(l.map((f) => ({ f }))); } catch (x) { aviso((x as Error).message); } };
 
   const cerrar = () => { onCerrar([suelto.current, ...items.current.map((x) => x.com)].filter((s) => s.trim()).join('\n')); };
   const atras = useRef(() => {});
@@ -130,6 +124,7 @@ export default function VistaPrevia({ archivos, texto, onCerrar, onEnviar }: { a
         </View>
       )}
       {sale && <View style={StyleSheet.absoluteFill} />}
+      {galeria && <Galeria onCerrar={() => setGaleria(false)} onArchivos={agregar} />}
     </View>
   );
 }

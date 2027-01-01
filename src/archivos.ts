@@ -1,4 +1,4 @@
-import { File, FileMode } from 'expo-file-system';
+import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { Mando } from '../modules/mando-native/src';
 import { con } from './conexion';
 
@@ -21,6 +21,17 @@ export function nombreDe(f: File) {
   s = s.split('/').pop()!.replace(/:/g, '-') || 'archivo';
   const sub = (f.type || '').split('/')[1];
   return /\.[a-z0-9]{1,8}$/i.test(s) || !sub || sub === 'octet-stream' ? s : `${s}.${EXT[sub] ?? sub}`;
+}
+
+const raiz = () => new Directory(Paths.cache, 'vista');
+/** Una carpeta por vez: lo de la anterior puede estar subiendo todavía. Lo de hace más de un día se borra. */
+export function carpetaNueva() {
+  const r = raiz();
+  if (!r.exists) r.create({ intermediates: true, idempotent: true });
+  for (const d of r.list()) if (Date.now() - Number(d.name) > 24 * 3600_000) try { d.delete(); } catch {}
+  const d = new Directory(r, String(Date.now()));
+  d.create({ intermediates: true, idempotent: true });
+  return d;
 }
 
 class Corte extends Error {}
