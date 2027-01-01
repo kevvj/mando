@@ -283,7 +283,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
       )}
       <View style={e.pie}>
         <Pressable onPress={adjuntar} accessibilityLabel="Adjuntar archivos" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="clip" color={C.dim} /></Pressable>
-        {!grabando && <Pressable onPress={() => { if (sePuede()) setCamara(true); }} accessibilityLabel="Tomar una foto" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="camara" color={C.dim} /></Pressable>}
+        {!grabando && <Pressable onPress={() => { if (sePuede()) setCamara(true); }} accessibilityLabel="Tomar una foto o un video" style={({ pressed }) => [e.adj, pressed && { opacity: 0.5 }]}><Icono n="camara" color={C.dim} /></Pressable>}
         {grabando ? (
           <View style={[e.campo, e.grab]}>
             <View style={e.punto} />
@@ -305,7 +305,7 @@ export default function Chat({ id, titulo, sesion, listo, atras, carga }: { id: 
         )}
       </View>
       </>}
-      {camara && <Camara onCerrar={() => setCamara(false)} onFoto={(f) => { setCamara(false); setPrevia([f]); }} />}
+      {camara && <Camara onCerrar={() => setCamara(false)} onArchivos={(l) => { setCamara(false); setPrevia(l); }} />}
       {previa && <VistaPrevia archivos={previa} texto={txt} onCerrar={(s) => { setPrevia(null); setTxt(s); }} onEnviar={mandarTodo} />}
       {menu && <Menu onClose={() => setMenu(false)} items={[
         ...(sesion?.enPc ? [] : [{ label: 'Abrir pestaña en el PC', onPress: () => { con.enviar({ t: 'pc', id }); } }]),

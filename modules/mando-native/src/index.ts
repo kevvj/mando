@@ -14,6 +14,9 @@ type Native = {
   verArchivo?(uri: string, tipo: string): boolean;
   guardarArchivo?(uri: string, nombre: string, tipo: string): Promise<void>;
   copiarArchivo?(origen: string, destino: string): Promise<void>;
+  galeria?(cuantos: number): Promise<{ uri: string; clave: string; video: boolean; ms: number; tam: number }[]>;
+  miniatura?(uri: string, clave: string): Promise<string>;
+  sinApagar?(si: boolean): void;
   recortarVideo?(origen: string, destino: string, deMs: number, aMs: number, callado: boolean): Promise<void>;
   vigilar?(url: string, clave: string, lista: string): void;
   viendo?(id: string): void;

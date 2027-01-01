@@ -110,6 +110,16 @@ class MandoModule : Module() {
       val f = File(Uri.parse(destino).path!!)
       (ctx.contentResolver.openInputStream(Uri.parse(origen)) ?: throw IllegalStateException("No se pudo leer")).use { i -> f.outputStream().use { i.copyTo(it, 256 * 1024) } }
     }
+    AsyncFunction("galeria") { cuantos: Int -> Galeria.ultimos(ctx, cuantos) }
+    AsyncFunction("miniatura") { uri: String, clave: String -> Galeria.miniatura(ctx, Uri.parse(uri), clave) }
+    /** Mientras se graba un video. */
+    Function("sinApagar") { si: Boolean ->
+      val a = appContext.currentActivity
+      a?.runOnUiThread {
+        val f = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (si) a.window.addFlags(f) else a.window.clearFlags(f)
+      }
+    }
     AsyncFunction("recortarVideo") { origen: String, destino: String, de: Double, a: Double, callado: Boolean ->
       Video.recortar(Uri.parse(origen).path!!, Uri.parse(destino).path!!, (de * 1000).toLong(), (a * 1000).toLong(), callado)
     }
