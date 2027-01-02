@@ -194,10 +194,25 @@ function renglones(s) {
     listo(r);
   }));
 }
-/** ¿Hay un cuadro abierto en la pantalla (permiso o pregunta)? */
-const cuadroAbierto = async (s) => /esc to cancel|❯ 1\. /i.test((await renglones(s)).join('\n'));
-
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Lo escrito en la caja de Claude (entre sus dos rayas), o null si no se ve. */
+async function caja(s) {
+  const r = await renglones(s), raya = (x) => /^─{8}/.test(x || '');
+  for (let i = r.length - 1; i > 0; i--) {
+    if (!/^[❯>](?! \d\. )/.test(r[i]) || !raya(r[i - 1])) continue;
+    const fin = r.findIndex((x, j) => j > i && raya(x));
+    return fin < 0 ? null : r.slice(i, fin).join('\n').trimEnd();
+  }
+  return null;
+}
+/** ¿Hay un cuadro abierto en la pantalla (permiso o pregunta)? Ocupa el lugar de la caja: si la caja se ve, es que esas
+ *  palabras son de la conversación. */
+const cuadroAbierto = async (s) => /esc to cancel|❯ 1\. /i.test((await renglones(s)).join('\n')) && await caja(s) === null;
+/** Espera a que se cumpla, hasta ms. Dice si se cumplió. */
+async function hastaQue(f, ms) {
+  for (const t = Date.now(); ;) { if (await f()) return true; if (Date.now() - t > ms) return false; await pausa(60); }
+}
 
 /** Escribe un mensaje del celular. Con «ya» (Ctrl+X Ctrl+S) nunca dentro de un cuadro de permiso o pregunta: ahí elige
  *  opciones o manda el chat a segundo plano (pasó con Claude Code 2.1.353). Espera a que el cuadro se cierre. */
@@ -205,13 +220,30 @@ async function mandarTexto(s, txt, ya) {
   const desde = Date.now(), vivo = () => sesiones.has(s.id) && Date.now() - desde < 30 * 60e3;
   while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
   if (!sesiones.has(s.id)) return;
+  // Contestando un cuadro no hay caja que mirar: texto y Enter.
+  const directo = !ya && await cuadroAbierto(s);
+  // Recién abierto, Claude todavía no lee lo que se escribe.
+  if (!directo) await hastaQue(async () => !vivo() || await caja(s) !== null, 15e3);
+  if (!sesiones.has(s.id)) return;
+  const antes = await caja(s);
   // Pegado entre marcas, para que los saltos de línea no envíen el mensaje a medias.
   const limpio = txt.replace(/\x1b/g, '').replace(/\r?\n/g, '\r');
   s.p.write(/[\r]/.test(limpio) || limpio.length > 200 ? `\x1b[200~${limpio}\x1b[201~` : limpio);
   await pausa(180);
-  // Si el cuadro salió justo mientras se escribía, el texto quedó abajo en la caja: se envía cuando se cierre.
-  while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
-  if (sesiones.has(s.id)) s.p.write(ya ? '\x18\x13' : '\r'); // Ctrl+X Ctrl+S: Claude lo lee enseguida
+  // Arrancando o con mucho trabajo tarda en aparecer, y enviado antes de tiempo se queda en la caja.
+  if (!directo) await hastaQue(async () => !vivo() || await caja(s) !== antes, 5e3);
+  const tecla = ya ? '\x18\x13' : '\r'; // Ctrl+X Ctrl+S: Claude lo lee enseguida
+  for (let i = 0; i < 8; i++) {
+    // Si el cuadro salió justo mientras se escribía, el texto quedó abajo en la caja: se envía cuando se cierre.
+    while (ya && vivo() && await cuadroAbierto(s)) await pausa(700);
+    if (!sesiones.has(s.id)) return;
+    const puesto = await caja(s);
+    s.p.write(tecla);
+    // Salió si la caja cambió. Si sigue igual, Claude no hizo caso a la tecla: otra vez.
+    if (directo || puesto === null || puesto === antes || await hastaQue(async () => !vivo() || await caja(s) !== puesto, 1000)) return;
+    if (!ya && await cuadroAbierto(s)) return;
+    log('el mensaje seguía en la caja, se envía otra vez', s.id);
+  }
 }
 
 /** En orden: uno que espera a que se cierre un cuadro no lo adelanta el siguiente. */
